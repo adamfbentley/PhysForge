@@ -1,0 +1,110 @@
+[
+  {
+    "dataset": "heat",
+    "seed": 0,
+    "equation": "u_t = +0.010056*u_xx",
+    "field_rel_err": 0.0006,
+    "precision": 1.0,
+    "recall": 1.0,
+    "coef_rel_err": 0.0056,
+    "exact": true,
+    "r_squared": 0.9997,
+    "train_seconds": 5.3
+  },
+  {
+    "dataset": "heat",
+    "seed": 1,
+    "equation": "u_t = +0.010035*u_xx",
+    "field_rel_err": 0.0006,
+    "precision": 1.0,
+    "recall": 1.0,
+    "coef_rel_err": 0.0035,
+    "exact": true,
+    "r_squared": 0.9996,
+    "train_seconds": 5.5
+  },
+  {
+    "dataset": "heat",
+    "seed": 2,
+    "equation": "u_t = +0.010040*u_xx",
+    "field_rel_err": 0.0006,
+    "precision": 1.0,
+    "recall": 1.0,
+    "coef_rel_err": 0.004,
+    "exact": true,
+    "r_squared": 0.9997,
+    "train_seconds": 5.1
+  },
+  {
+    "dataset": "burgers",
+    "seed": 0,
+    "equation": "u_t = +0.097496*u_xx -0.995239*u*u_x",
+    "field_rel_err": 0.0017,
+    "precision": 1.0,
+    "recall": 1.0,
+    "coef_rel_err": 0.025,
+    "exact": true,
+    "r_squared": 0.9928,
+    "train_seconds": 6.1
+  },
+  {
+    "dataset": "burgers",
+    "seed": 1,
+    "equation": "u_t = +0.097826*u_xx -0.988248*u*u_x",
+    "field_rel_err": 0.0018,
+    "precision": 1.0,
+    "recall": 1.0,
+    "coef_rel_err": 0.0217,
+    "exact": true,
+    "r_squared": 0.9931,
+    "train_seconds": 6.2
+  },
+  {
+    "dataset": "burgers",
+    "seed": 2,
+    "equation": "u_t = +0.099142*u_xx -0.976030*u*u_x",
+    "field_rel_err": 0.0029,
+    "precision": 1.0,
+    "recall": 1.0,
+    "coef_rel_err": 0.024,
+    "exact": true,
+    "r_squared": 0.9949,
+    "train_seconds": 6.2
+  },
+  {
+    "dataset": "kdv",
+    "seed": 0,
+    "equation": "u_t = -0.983626*u_xxx -5.957108*u*u_x",
+    "field_rel_err": 0.0033,
+    "precision": 1.0,
+    "recall": 1.0,
+    "coef_rel_err": 0.0164,
+    "exact": true,
+    "r_squared": 0.998,
+    "train_seconds": 10.4
+  },
+  {
+    "dataset": "kdv",
+    "seed": 1,
+    "equation": "u_t = -0.986043*u_xxx -5.962789*u*u_x",
+    "field_rel_err": 0.0033,
+    "precision": 1.0,
+    "recall": 1.0,
+    "coef_rel_err": 0.014,
+    "exact": true,
+    "r_squared": 0.9984,
+    "train_seconds": 10.6
+  },
+  {
+    "dataset": "kdv",
+    "seed": 2,
+    "equation": "u_t = -0.997156*u_xxx -5.991000*u*u_x",
+    "field_rel_err": 0.0031,
+    "precision": 1.0,
+    "recall": 1.0,
+    "coef_rel_err": 0.0028,
+    "exact": true,
+    "r_squared": 0.9992,
+    "train_seconds": 10.8
+  }
+]

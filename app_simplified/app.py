@@ -37,6 +37,11 @@ STATIC_DIR = BASE_DIR / "static"
 for directory in (UPLOAD_DIR, RESULTS_DIR, STATIC_DIR):
     directory.mkdir(exist_ok=True)
 
+# Number of Adam steps used to fit the surrogate for each job
+TRAINING_EPOCHS = 5000
+# L-BFGS iterations run after Adam to tighten the fit
+LBFGS_STEPS = 1000
+
 # Global status tracker for real-time progress
 processing_status = {}
 
@@ -95,19 +100,47 @@ def validate_dataset(df: pd.DataFrame):
 
 # PINN Model
 class PINN(nn.Module):
-    """Physics-Informed Neural Network"""
-    
-    def __init__(self, layers=[2, 32, 32, 32, 1]):
+    """Neural surrogate u(x, t) with built-in input/output scaling.
+
+    Inputs are mapped affinely to [-1, 1] and the output is de-standardised
+    inside forward(), so autograd derivatives with respect to the raw x and t
+    are in the data's own units with no extra bookkeeping.
+    """
+
+    def __init__(self, layers=(2, 64, 64, 64, 1)):
         super().__init__()
-        self.layers = nn.ModuleList()
-        for i in range(len(layers) - 1):
-            self.layers.append(nn.Linear(layers[i], layers[i+1]))
-    
+        self.layers = nn.ModuleList(
+            nn.Linear(layers[i], layers[i + 1]) for i in range(len(layers) - 1)
+        )
+        self.register_buffer("in_center", torch.zeros(2))
+        self.register_buffer("in_half_range", torch.ones(2))
+        self.register_buffer("out_mean", torch.zeros(1))
+        self.register_buffer("out_std", torch.ones(1))
+
+    def set_normalization(self, x, t, u):
+        """Fit the input/output scaling to training data (1D numpy arrays)."""
+        inputs = np.stack([np.asarray(x), np.asarray(t)], axis=1)
+        lo, hi = inputs.min(axis=0), inputs.max(axis=0)
+        half_range = np.where(hi > lo, (hi - lo) / 2, 1.0)
+        u = np.asarray(u)
+        u_std = u.std() if u.std() > 0 else 1.0
+        self.in_center.copy_(torch.tensor((hi + lo) / 2, dtype=torch.float32))
+        self.in_half_range.copy_(torch.tensor(half_range, dtype=torch.float32))
+        self.out_mean.fill_(float(u.mean()))
+        self.out_std.fill_(float(u_std))
+
     def forward(self, x, t):
-        inputs = torch.cat([x, t], dim=1)
-        for i, layer in enumerate(self.layers[:-1]):
-            inputs = torch.tanh(layer(inputs))
-        return self.layers[-1](inputs)
+        h = (torch.cat([x, t], dim=1) - self.in_center) / self.in_half_range
+        for layer in self.layers[:-1]:
+            h = torch.tanh(layer(h))
+        return self.layers[-1](h) * self.out_std + self.out_mean
+
+def predict(model, x_data, t_data):
+    """Evaluate a trained surrogate at the given points; returns a 1D array."""
+    x_tensor = torch.tensor(np.asarray(x_data), dtype=torch.float32).reshape(-1, 1)
+    t_tensor = torch.tensor(np.asarray(t_data), dtype=torch.float32).reshape(-1, 1)
+    with torch.no_grad():
+        return model(x_tensor, t_tensor).numpy().flatten()
 
 def compute_derivatives(model, x, t):
     """Compute derivatives using automatic differentiation
@@ -144,21 +177,31 @@ def compute_derivatives(model, x, t):
         'u_xxx': u_xxx
     }
 
-def train_pinn_on_data(x_data, t_data, u_data, epochs=1000, job_id=None):
-    """Train PINN on provided data with equation-agnostic physics loss
-    
-    Uses weak-form physics loss that doesn't assume specific equation.
-    The physics is discovered after training via sparse regression.
+def train_pinn_on_data(x_data, t_data, u_data, epochs=TRAINING_EPOCHS, job_id=None, seed=0,
+                       lbfgs_steps=LBFGS_STEPS):
+    """Fit the neural surrogate u(x, t) to the data.
+
+    The loss is the data misfit only. No derivative penalty is applied: the
+    derivatives of the surrogate are the regression inputs for discovery, and
+    penalising them (e.g. mean(u_t**2)) biases the recovered coefficients
+    towards zero. Inputs/outputs are normalised inside the model, and the
+    learning rate decays by 100x over training.
     """
-    model = PINN(layers=[2, 32, 32, 32, 1])  # Larger network for better convergence
-    optimizer = torch.optim.Adam(model.parameters(), lr=0.0005)
-    
+    if seed is not None:
+        torch.manual_seed(seed)
+    model = PINN()
+    model.set_normalization(x_data, t_data, u_data)
+    optimizer = torch.optim.Adam(model.parameters(), lr=1e-3)
+    scheduler = torch.optim.lr_scheduler.ExponentialLR(optimizer, gamma=0.01 ** (1 / max(1, epochs)))
+
     x_tensor = torch.tensor(x_data, dtype=torch.float32).reshape(-1, 1)
     t_tensor = torch.tensor(t_data, dtype=torch.float32).reshape(-1, 1)
     u_tensor = torch.tensor(u_data, dtype=torch.float32).reshape(-1, 1)
-    
+    # Measure the loss in standardised units so it is comparable across datasets
+    u_scale = model.out_std.item()
+
     losses = []
-    
+
     print(f"Starting PINN training: {epochs} epochs, {len(x_data)} data points", flush=True)
     if job_id:
         processing_status[job_id] = {
@@ -166,43 +209,21 @@ def train_pinn_on_data(x_data, t_data, u_data, epochs=1000, job_id=None):
             "progress": f"0/{epochs}",
             "message": f"🚀 Starting PINN training with {len(x_data)} data points..."
         }
-    
+
     for epoch in range(epochs):
         optimizer.zero_grad()
-        
-        # Data loss (primary objective)
         u_pred = model(x_tensor, t_tensor)
-        data_loss = torch.mean((u_pred - u_tensor)**2)
-        
-        # Smoothness regularization (lightweight - only compute what we need)
-        # Encourages smooth solutions without assuming specific equation
-        x_tensor.requires_grad_(True)
-        t_tensor.requires_grad_(True)
-        u = model(x_tensor, t_tensor)
-        
-        # Only compute the derivatives we actually use (u_t and u_xx)
-        u_t = torch.autograd.grad(u, t_tensor, torch.ones_like(u), create_graph=True, retain_graph=True)[0]
-        u_x = torch.autograd.grad(u, x_tensor, torch.ones_like(u), create_graph=True, retain_graph=True)[0]
-        u_xx = torch.autograd.grad(u_x, x_tensor, torch.ones_like(u_x), create_graph=True, retain_graph=True)[0]
-        
-        # Penalize extreme derivatives (helps numerical stability)
-        smoothness_loss = (
-            0.001 * torch.mean(u_xx**2) +  # Spatial smoothness
-            0.001 * torch.mean(u_t**2)     # Temporal smoothness
-        )
-        
-        loss = data_loss + smoothness_loss
+        loss = torch.mean(((u_pred - u_tensor) / u_scale) ** 2)
         loss.backward()
         optimizer.step()
-        
+        scheduler.step()
+
         losses.append(loss.item())
-        
-        # Progress logging and memory cleanup
-        if epoch % 200 == 0:
+
+        if epoch % 1000 == 0:
             print(f"  Epoch {epoch}/{epochs}, Loss: {loss.item():.6f}", flush=True)
-            torch.cuda.empty_cache() if torch.cuda.is_available() else None
-        
-        # Update progress more frequently for UI (every 20 epochs or first epoch)
+
+        # Update progress for the UI
         if job_id and (epoch % 20 == 0 or epoch == 1):
             percent = (epoch / epochs) * 100
             processing_status[job_id] = {
@@ -211,6 +232,31 @@ def train_pinn_on_data(x_data, t_data, u_data, epochs=1000, job_id=None):
                 "message": f"⚡ Epoch {epoch}/{epochs} ({percent:.1f}%) - Loss: {loss.item():.6f}"
             }
     
+    # Second-order polish: L-BFGS reaches a much tighter fit than Adam alone,
+    # which matters because discovery uses second and third derivatives.
+    if lbfgs_steps > 0:
+        if job_id:
+            processing_status[job_id] = {
+                "stage": "training",
+                "progress": f"{epochs}/{epochs}",
+                "message": f"🔧 Refining fit with L-BFGS ({lbfgs_steps} iterations)...",
+            }
+        lbfgs = torch.optim.LBFGS(
+            model.parameters(), lr=1.0, max_iter=lbfgs_steps,
+            tolerance_grad=1e-12, tolerance_change=1e-15, history_size=50,
+            line_search_fn="strong_wolfe",
+        )
+
+        def closure():
+            lbfgs.zero_grad()
+            closure_loss = torch.mean(((model(x_tensor, t_tensor) - u_tensor) / u_scale) ** 2)
+            closure_loss.backward()
+            return closure_loss
+
+        lbfgs.step(closure)
+        with torch.no_grad():
+            losses.append(torch.mean(((model(x_tensor, t_tensor) - u_tensor) / u_scale) ** 2).item())
+
     print(f"Training complete. Final loss: {losses[-1]:.6f}", flush=True)
     if job_id:
         processing_status[job_id] = {
@@ -222,7 +268,8 @@ def train_pinn_on_data(x_data, t_data, u_data, epochs=1000, job_id=None):
     return model, losses
 
 def discover_equation(model, x_data, t_data, threshold: float = 0.05, job_id: Optional[str] = None,
-                      bootstrap_samples: int = 10, sample_ratio: float = 0.7) -> tuple:
+                      bootstrap_samples: int = 10, sample_ratio: float = 0.7,
+                      seed: Optional[int] = 0) -> tuple:
     """
     Discover PDE equation from a trained PINN using an iterative sparse regression (STLSQ) with bootstrap
     stability analysis. Compared to the original single-pass thresholded regression, this method
@@ -232,10 +279,12 @@ def discover_equation(model, x_data, t_data, threshold: float = 0.05, job_id: Op
     Args:
         model: Trained PINN model.
         x_data, t_data: Arrays of space/time coordinates (1D).
-        threshold: Coefficient threshold relative to the largest coefficient.
+        threshold: Pruning threshold, relative to the largest coefficient after each
+                   library column is scaled to unit RMS (i.e. relative term contribution).
         job_id: Optional job identifier for UI progress updates.
         bootstrap_samples: Number of bootstrap runs for stability estimation.
         sample_ratio: Fraction of data points used in each bootstrap resample.
+        seed: Seed for the resampling RNG (None for non-deterministic).
 
     Returns:
         equation_str: Human-readable PDE (e.g., "u_t = 0.010*u_xx - 0.100*u*u_x").
@@ -292,7 +341,8 @@ def discover_equation(model, x_data, t_data, threshold: float = 0.05, job_id: Op
             # Compute relative errors
             err_x = np.linalg.norm(fd_u_x - u_x_autograd_int) / (np.linalg.norm(u_x_autograd_int) + 1e-12)
             err_t = np.linalg.norm(fd_u_t - u_t_autograd_int) / (np.linalg.norm(u_t_autograd_int) + 1e-12)
-            derivative_stable = (max(err_x, err_t) < 0.5)
+            # Cast to a plain bool: numpy.bool_ is not JSON serializable.
+            derivative_stable = bool(max(err_x, err_t) < 0.5)
         else:
             derivative_stable = None
     except Exception:
@@ -333,44 +383,30 @@ def discover_equation(model, x_data, t_data, threshold: float = 0.05, job_id: Op
     # ------------------------------------------------------------------
     # Helper: iterative thresholded least squares (STLSQ)
     def stlsq(X, y, thr):
-        # Normalize columns
-        X_std = np.std(X, axis=0)
-        X_std[X_std < 1e-10] = 1.0
-        X_norm = X / X_std
-        # Active mask (all terms start active)
+        # Threshold on normalised coefficients: each column is scaled to unit
+        # RMS, so a coefficient measures that term's contribution to u_t. Raw
+        # coefficients depend on units (e.g. nu = 0.01 multiplies a u_xx that
+        # is O(100)), and thresholding them prunes small-but-real terms.
+        X_scale = np.sqrt(np.mean(X**2, axis=0))
+        X_scale[X_scale < 1e-10] = 1.0
+        X_norm = X / X_scale
         active = np.ones(X_norm.shape[1], dtype=bool)
-        coeffs = np.zeros(X_norm.shape[1])
-        while True:
-            # Fit only on active columns
-            Xa = X_norm[:, active]
-            # Solve least squares
-            try:
-                coeffs_norm, *_ = np.linalg.lstsq(Xa, y, rcond=None)
-            except np.linalg.LinAlgError:
-                coeffs_norm = np.zeros(Xa.shape[1])
-            # Un-normalize
-            coeffs_full = np.zeros_like(coeffs)
-            coeffs_full[active] = coeffs_norm / X_std[active]
-            # Threshold
-            max_c = np.max(np.abs(coeffs_full)) if coeffs_full.size else 0.0
-            # Avoid division by zero
+        coeffs_norm = np.zeros(X_norm.shape[1])
+        for _ in range(X_norm.shape[1] + 1):
+            coeffs_norm = np.zeros(X_norm.shape[1])
+            coeffs_norm[active], *_ = np.linalg.lstsq(X_norm[:, active], y, rcond=None)
+            max_c = np.max(np.abs(coeffs_norm))
             if max_c == 0:
                 break
-            new_active = np.abs(coeffs_full) >= thr * max_c
-            # If no change, stop
+            new_active = np.abs(coeffs_norm) >= thr * max_c
             if np.array_equal(new_active, active):
-                coeffs = coeffs_full
                 break
-            # If all dropped, keep at least the largest term
-            if np.sum(new_active) == 0:
-                idx_max = np.argmax(np.abs(coeffs_full))
-                new_active[idx_max] = True
             active = new_active
-        return coeffs
+        return coeffs_norm / X_scale
 
     # ------------------------------------------------------------------
     # Bootstrap stability analysis
-    rng = np.random.default_rng()
+    rng = np.random.default_rng(seed)
     n = len(u_t_np)
     selection_counts = {name: 0 for name in term_names}
     coeff_hist = {name: [] for name in term_names}
@@ -550,7 +586,7 @@ def process_job(job_id: str, filepath: str):
         u_data = df['u'].values
         
         # Train PINN
-        model, losses = train_pinn_on_data(x_data, t_data, u_data, epochs=1000, job_id=job_id)
+        model, losses = train_pinn_on_data(x_data, t_data, u_data, job_id=job_id)
         
         # Discover equation (using all available data)
         # The discover_equation function returns additional stability information in this version:
@@ -618,7 +654,8 @@ def process_job(job_id: str, filepath: str):
             "r_squared": float(r_squared),
             "mse": float(mse),
             "final_loss": float(losses[-1]),
-            "epochs": len(losses),
+            "epochs": TRAINING_EPOCHS,
+            "lbfgs_steps": LBFGS_STEPS,
             "terms_tested": all_terms,
             "visualization": viz_path,
             "quality": quality,

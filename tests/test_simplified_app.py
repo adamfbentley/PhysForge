@@ -2,6 +2,7 @@ import importlib
 import json
 import sqlite3
 from datetime import datetime
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -135,6 +136,38 @@ def test_validate_dataset_requires_numeric_finite_columns(app_module):
         app_module.validate_dataset(pd.DataFrame({"x": [0.0], "t": [0.0], "u": [np.inf]}))
 
 
+def test_process_job_completes_on_gridded_sample_data(app_module, monkeypatch):
+    """Run the real pipeline (with a short training run) on a bundled sample."""
+    sample = Path(app_module.BASE_DIR) / "sample_heat_equation.csv"
+    real_train = app_module.train_pinn_on_data
+    monkeypatch.setattr(
+        app_module,
+        "train_pinn_on_data",
+        lambda x, t, u, job_id=None, **_: real_train(x, t, u, epochs=5, job_id=job_id, lbfgs_steps=5),
+    )
+
+    job_id = "e2e-job"
+    with sqlite3.connect(app_module.DB_PATH) as conn:
+        conn.execute(
+            "INSERT INTO jobs (id, status, dataset_name, created_at) VALUES (?, 'queued', ?, ?)",
+            (job_id, sample.name, datetime.now().isoformat()),
+        )
+
+    app_module.process_job(job_id, str(sample))
+
+    with sqlite3.connect(app_module.DB_PATH) as conn:
+        status, error, result_data = conn.execute(
+            "SELECT status, error, result_data FROM jobs WHERE id = ?", (job_id,)
+        ).fetchone()
+
+    assert error is None
+    assert status == "completed"
+    result = json.loads(result_data)
+    assert result["equation"].startswith("u_t =")
+    assert isinstance(result["derivative_stable"], bool)
+    assert (app_module.RESULTS_DIR / f"{job_id}.png").exists()
+
+
 def test_discover_equation_identifies_sparse_term(app_module, monkeypatch):
     def fake_compute_derivatives(_model, _x, _t):
         u = torch.zeros(4, 1)
@@ -173,3 +206,51 @@ def test_discover_equation_identifies_sparse_term(app_module, monkeypatch):
     assert stability_freq["u_xx"] == pytest.approx(1.0)
     assert coeff_std["u_xx"] == pytest.approx(0.0)
     assert derivative_stable is None
+
+
+def test_discover_equation_keeps_small_coefficient_on_large_term(app_module, monkeypatch):
+    """A term with a small coefficient but a large magnitude (nu * u_xx with
+    nu = 0.01) must survive pruning next to an O(1) term."""
+    rng = np.random.default_rng(0)
+    n = 400
+    u = torch.tensor(rng.normal(size=(n, 1)), dtype=torch.float32)
+    u_x = torch.tensor(rng.normal(size=(n, 1)), dtype=torch.float32)
+    u_xx = torch.tensor(100 * rng.normal(size=(n, 1)), dtype=torch.float32)
+    zeros = torch.zeros(n, 1)
+
+    def fake_compute_derivatives(_model, _x, _t):
+        return {
+            "u": u,
+            "u_x": u_x,
+            "u_t": 0.01 * u_xx - u * u_x,
+            "u_xx": u_xx,
+            "u_tt": zeros,
+            "u_xt": zeros,
+            "u_xxx": zeros,
+        }
+
+    monkeypatch.setattr(app_module, "compute_derivatives", fake_compute_derivatives)
+
+    _, coefficients, *_ = app_module.discover_equation(
+        model=None, x_data=np.arange(n), t_data=np.zeros(n)
+    )
+
+    assert set(coefficients) == {"u_xx", "u*u_x"}
+    assert coefficients["u_xx"] == pytest.approx(0.01, rel=1e-4)
+    assert coefficients["u*u_x"] == pytest.approx(-1.0, rel=1e-4)
+
+
+def test_pinn_normalization_preserves_derivative_units(app_module):
+    """Derivatives of the normalised surrogate must be in the raw data units."""
+    model = app_module.PINN()
+    model.set_normalization(np.array([0.0, 10.0]), np.array([0.0, 4.0]), np.array([-3.0, 5.0]))
+    x = torch.tensor([[2.5]], requires_grad=True)
+    t = torch.tensor([[1.0]], requires_grad=True)
+
+    u = model(x, t)
+    (u_x,) = torch.autograd.grad(u, x)
+
+    eps = 1e-3
+    with torch.no_grad():
+        fd = (model(x + eps, t) - model(x - eps, t)) / (2 * eps)
+    assert u_x.item() == pytest.approx(fd.item(), rel=1e-2, abs=1e-4)

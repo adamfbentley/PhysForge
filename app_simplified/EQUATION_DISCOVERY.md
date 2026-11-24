@@ -44,11 +44,13 @@ PhysForge now uses **equation-agnostic discovery** instead of assuming a specifi
 
 ### 1. Data-Driven Training
 ```python
-# Train PINN with minimal physics assumptions
-loss = data_loss + 0.001 * smoothness_regularization
+# Fit the neural surrogate to the data only
+loss = mean(((u_pred - u) / std(u)) ** 2)
 ```
-- Primary objective: Fit the data accurately
-- Weak prior: Prefer smooth solutions
+- Inputs are scaled to [-1, 1] and the output is standardised inside the model,
+  so autograd derivatives come out in the data's own units
+- No derivative penalty: penalising u_t or u_xx would bias the recovered
+  coefficients towards zero
 - No assumed equation form
 
 ### 2. Build Term Library
@@ -149,30 +151,38 @@ u_xx = ∂²u/∂x²  # Chain rule
 
 ### Least Squares with Normalization
 ```python
-# Normalize columns (different scales)
-X_norm = X / std(X)
+# Scale each library column to unit RMS (terms have very different scales)
+X_norm = X / rms(X)
 
 # Fit normalized
-coeffs_norm = (X_norm.T @ X_norm)^(-1) @ X_norm.T @ y
-
-# Un-normalize
-coeffs = coeffs_norm / std(X)
+coeffs_norm = lstsq(X_norm, y)
 ```
 
-### Sparsity via Thresholding
+### Sparsity via Thresholding (in normalised space)
 ```python
-max_coeff = max(abs(coeffs))
-coeffs[abs(coeffs) < 0.05 * max_coeff] = 0
+# Repeat until the active set stops changing
+active = abs(coeffs_norm) >= 0.05 * max(abs(coeffs_norm))
+coeffs_norm = lstsq(X_norm[:, active], y)
+
+# Report in physical units
+coeffs = coeffs_norm / rms(X)
 ```
+
+Thresholding happens on the normalised coefficients, which measure each term's
+contribution to `u_t`. Thresholding raw coefficients is unit-dependent: a
+diffusion coefficient of 0.01 multiplies a `u_xx` that can be O(100), and a
+raw threshold would prune it.
 
 ---
 
 ## Performance
 
 ### Computational Cost
-- **Training:** 1000 epochs by default; runtime depends on CPU and dataset size
+- **Training:** 5000 Adam steps (learning rate decaying 1e-3 → 1e-5), then 1000
+  L-BFGS iterations. The loss is the data misfit only; derivatives are not
+  penalised, because they are the regression inputs.
 - **Discovery:** Uses all uploaded rows and the current candidate library
-- **Total:** Sample datasets usually complete in a few minutes locally
+- **Total:** The bundled samples train in roughly 5–11 s each on a laptop CPU
 
 ### Memory Usage
 - Feature matrix: `n_rows × 11` floats for the current library

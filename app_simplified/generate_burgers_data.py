@@ -1,135 +1,50 @@
 """
-Generate sample data from Burgers Equation
+Generate sample data from the viscous Burgers equation.
 
-Burgers equation: ∂u/∂t = ν∇²u - u·∇u
-In 1D: ∂u/∂t = ν∂²u/∂x² - u·∂u/∂x
+    u_t = nu * u_xx - u * u_x,    x in [0, 1) periodic
 
-This is a fundamental equation in fluid dynamics that models:
-- Viscous diffusion (ν∂²u/∂x²)
-- Nonlinear convection (-u·∂u/∂x)
-
-The equation can develop shock waves when viscosity is small.
+The solution is computed with a pseudo-spectral ETDRK4 solver on a fine grid
+(see pde_solvers.py) and subsampled to the output grid. nu = 0.1 keeps the
+steepening front resolvable at 64 output points; smaller viscosities form
+fronts narrower than the output grid spacing, and the sampled data then no
+longer satisfies the PDE to any useful accuracy.
 """
+
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from scipy.integrate import odeint
 
-def burgers_pde(u, x, t, nu=0.01):
-    """
-    Compute spatial derivatives for Burgers equation
-    
-    du/dt = nu * d²u/dx² - u * du/dx
-    """
-    # Periodic boundary conditions
-    n = len(u)
-    dx = x[1] - x[0]
-    
-    # First derivative (central difference)
-    u_x = np.zeros_like(u)
-    u_x[1:-1] = (u[2:] - u[:-2]) / (2 * dx)
-    u_x[0] = (u[1] - u[-1]) / (2 * dx)  # Periodic
-    u_x[-1] = (u[0] - u[-2]) / (2 * dx)  # Periodic
-    
-    # Second derivative (central difference)
-    u_xx = np.zeros_like(u)
-    u_xx[1:-1] = (u[2:] - 2*u[1:-1] + u[:-2]) / (dx**2)
-    u_xx[0] = (u[1] - 2*u[0] + u[-1]) / (dx**2)  # Periodic
-    u_xx[-1] = (u[0] - 2*u[-1] + u[-2]) / (dx**2)  # Periodic
-    
-    # Burgers equation: du/dt = nu * u_xx - u * u_x
-    du_dt = nu * u_xx - u * u_x
-    
-    return du_dt
+from pde_solvers import solve_periodic
 
-def solve_burgers_equation(x, t, nu=0.01):
-    """
-    Solve Burgers equation using method of lines
-    
-    Parameters:
-    -----------
-    x : array, spatial grid
-    t : array, time grid
-    nu : float, viscosity coefficient (default 0.01)
-    
-    Returns:
-    --------
-    u : array, solution at each (x, t)
-    """
-    # Initial condition: smooth wave
-    u0 = np.sin(2 * np.pi * x) + 0.5 * np.sin(4 * np.pi * x)
-    
-    # Solve ODE in time for each spatial point
-    def rhs(u, t_val):
-        return burgers_pde(u, x, t_val, nu)
-    
-    # Integrate in time
-    u_all = odeint(rhs, u0, t)
-    
-    return u_all
+NU = 0.1
+TRUE_COEFFICIENTS = {"u_xx": NU, "u*u_x": -1.0}
 
-def generate_burgers_data(nx=50, nt=50, nu=0.01):
-    """
-    Generate Burgers equation dataset
-    
-    Parameters:
-    -----------
-    nx : int, number of spatial points
-    nt : int, number of time points
-    nu : float, viscosity (default 0.01)
-    
-    Returns:
-    --------
-    DataFrame with columns: x, t, u
-    """
-    # Create grid
-    x = np.linspace(0, 1, nx)
-    t = np.linspace(0, 2.0, nt)
-    
-    # Solve Burgers equation
-    print(f"Solving Burgers equation (ν={nu})...")
-    print("  This includes nonlinear convection: u·∂u/∂x")
-    u_solution = solve_burgers_equation(x, t, nu)
-    
-    # Create meshgrid
+
+def generate_burgers_data(nx=64, nt=51, nu=NU, t_max=1.0, n_fine=256):
+    """Return a DataFrame with columns x, t, u (time-major ordering)."""
+    if n_fine % nx:
+        raise ValueError("n_fine must be a multiple of nx")
+    t = np.linspace(0.0, t_max, nt)
+    x_fine, u_fine = solve_periodic(
+        0.0, 1.0, n_fine,
+        # Two Fourier modes. A single mode is ill-posed for discovery: with
+        # u = sin(2*pi*x) decaying, u_xx = -4*pi^2 * u exactly, so nu*u_xx
+        # and a linear damping term -c*u fit the data equally well.
+        u0_fn=lambda x: np.sin(2 * np.pi * x) + 0.5 * np.sin(4 * np.pi * x),
+        t_eval=t,
+        linear_symbol=lambda k: -nu * k**2,
+        nonlinear_rhs=lambda u, u_x: -u * u_x,
+    )
+    stride = n_fine // nx
+    x, u = x_fine[::stride], u_fine[:, ::stride]
     X, T = np.meshgrid(x, t)
-    
-    # Flatten arrays
-    x_flat = X.flatten()
-    t_flat = T.flatten()
-    u_flat = u_solution.flatten()
-    
-    # Create DataFrame
-    df = pd.DataFrame({
-        'x': x_flat,
-        't': t_flat,
-        'u': u_flat
-    })
-    
-    return df, nu
+    return pd.DataFrame({"x": X.ravel(), "t": T.ravel(), "u": u.ravel()})
+
 
 if __name__ == "__main__":
-    print("Generating Burgers equation dataset...")
-    print("="*60)
-    
-    # Generate data
-    df, nu = generate_burgers_data(nx=50, nt=50, nu=0.01)
-    
-    # Save to CSV
-    output_file = "sample_burgers_equation.csv"
-    df.to_csv(output_file, index=False)
-    
-    print(f"✓ Generated {len(df)} data points")
-    print(f"  Viscosity (ν): {nu}")
-    print(f"  Spatial domain: [0, 1]")
-    print(f"  Time domain: [0, 2.0]")
-    print(f"  Saved to: {output_file}")
-    print()
-    print("Expected equation to discover:")
-    print(f"  ∂u/∂t = {nu:.6f}·∂²u/∂x² - u·∂u/∂x")
-    print()
-    print("Expected terms:")
-    print(f"  ✓ u_xx with coefficient ≈ +{nu:.6f} (diffusion)")
-    print(f"  ✓ u*u_x with coefficient ≈ -1.0 (nonlinear convection)")
-    print()
-    print("Upload this file to PhysForge to test nonlinear discovery!")
+    output = Path(__file__).resolve().parent / "sample_burgers_equation.csv"
+    df = generate_burgers_data()
+    df.to_csv(output, index=False)
+    print(f"Wrote {len(df)} points to {output.name}")
+    print(f"Generating equation: u_t = {NU}*u_xx - 1.0*u*u_x")
