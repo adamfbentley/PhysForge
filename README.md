@@ -92,6 +92,7 @@ app_simplified/        FastAPI application, discovery pipeline, and sample data
 tests/                 Unit and controlled-fixture tests
 benchmarks/            End-to-end recovery benchmark and recorded results
 docs/api.md            API notes
+docs/PROGRESS.md       Status of in-progress work (noise robustness)
 demo_minimal_pinn.py   Standalone heat-equation PINN demonstration
 ```
 

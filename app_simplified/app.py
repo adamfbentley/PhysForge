@@ -27,6 +27,7 @@ import os
 from datetime import datetime
 from pathlib import Path
 import uuid
+import copy
 
 BASE_DIR = Path(__file__).resolve().parent
 UPLOAD_DIR = BASE_DIR / "uploads"
@@ -178,14 +179,20 @@ def compute_derivatives(model, x, t):
     }
 
 def train_pinn_on_data(x_data, t_data, u_data, epochs=TRAINING_EPOCHS, job_id=None, seed=0,
-                       lbfgs_steps=LBFGS_STEPS):
+                       lbfgs_steps=LBFGS_STEPS, val_fraction=0.1):
     """Fit the neural surrogate u(x, t) to the data.
 
     The loss is the data misfit only. No derivative penalty is applied: the
     derivatives of the surrogate are the regression inputs for discovery, and
     penalising them (e.g. mean(u_t**2)) biases the recovered coefficients
     towards zero. Inputs/outputs are normalised inside the model, and the
-    learning rate decays by 100x over training.
+    learning rate decays by 100x over the Adam stage, followed by L-BFGS.
+
+    A random ``val_fraction`` of the points is held out, and the weights with
+    the lowest validation loss across both stages are kept. On clean data the
+    validation loss keeps falling and training runs to completion; on noisy
+    data this stops the surrogate from fitting the noise, whose high-frequency
+    wiggles would otherwise corrupt u_xx and u_xxx.
     """
     if seed is not None:
         torch.manual_seed(seed)
@@ -194,31 +201,61 @@ def train_pinn_on_data(x_data, t_data, u_data, epochs=TRAINING_EPOCHS, job_id=No
     optimizer = torch.optim.Adam(model.parameters(), lr=1e-3)
     scheduler = torch.optim.lr_scheduler.ExponentialLR(optimizer, gamma=0.01 ** (1 / max(1, epochs)))
 
-    x_tensor = torch.tensor(x_data, dtype=torch.float32).reshape(-1, 1)
-    t_tensor = torch.tensor(t_data, dtype=torch.float32).reshape(-1, 1)
-    u_tensor = torch.tensor(u_data, dtype=torch.float32).reshape(-1, 1)
-    # Measure the loss in standardised units so it is comparable across datasets
+    def as_column(values):
+        return torch.tensor(np.asarray(values), dtype=torch.float32).reshape(-1, 1)
+
+    n_points = len(x_data)
+    rng = np.random.default_rng(seed)
+    val_mask = rng.random(n_points) < val_fraction
+    if val_mask.sum() < 10 or (~val_mask).sum() < 10:
+        val_mask = np.zeros(n_points, dtype=bool)  # too few points to hold any out
+    train_mask = ~val_mask
+
+    x_tensor, t_tensor, u_tensor = (
+        as_column(np.asarray(a)[train_mask]) for a in (x_data, t_data, u_data)
+    )
+    x_val, t_val, u_val = (as_column(np.asarray(a)[val_mask]) for a in (x_data, t_data, u_data))
+    # Measure losses in standardised units so they are comparable across datasets
     u_scale = model.out_std.item()
+
+    def data_loss(x, t, u):
+        return torch.mean(((model(x, t) - u) / u_scale) ** 2)
+
+    best = {"loss": float("inf"), "state": None}
+
+    def checkpoint():
+        """Record the weights if validation loss improved; return True if it did."""
+        if not val_mask.any():
+            return True
+        with torch.no_grad():
+            val_loss = data_loss(x_val, t_val, u_val).item()
+        if val_loss < best["loss"]:
+            best["loss"] = val_loss
+            best["state"] = copy.deepcopy(model.state_dict())
+            return True
+        return False
 
     losses = []
 
-    print(f"Starting PINN training: {epochs} epochs, {len(x_data)} data points", flush=True)
+    print(f"Starting PINN training: {epochs} epochs, {n_points} data points "
+          f"({int(val_mask.sum())} held out for validation)", flush=True)
     if job_id:
         processing_status[job_id] = {
             "stage": "training",
             "progress": f"0/{epochs}",
-            "message": f"🚀 Starting PINN training with {len(x_data)} data points..."
+            "message": f"🚀 Starting PINN training with {n_points} data points..."
         }
 
     for epoch in range(epochs):
         optimizer.zero_grad()
-        u_pred = model(x_tensor, t_tensor)
-        loss = torch.mean(((u_pred - u_tensor) / u_scale) ** 2)
+        loss = data_loss(x_tensor, t_tensor, u_tensor)
         loss.backward()
         optimizer.step()
         scheduler.step()
 
         losses.append(loss.item())
+        if epoch % 50 == 0 or epoch == epochs - 1:
+            checkpoint()
 
         if epoch % 1000 == 0:
             print(f"  Epoch {epoch}/{epochs}, Loss: {loss.item():.6f}", flush=True)
@@ -231,31 +268,50 @@ def train_pinn_on_data(x_data, t_data, u_data, epochs=TRAINING_EPOCHS, job_id=No
                 "progress": f"{epoch}/{epochs}",
                 "message": f"⚡ Epoch {epoch}/{epochs} ({percent:.1f}%) - Loss: {loss.item():.6f}"
             }
-    
+
+    if best["state"] is not None:
+        model.load_state_dict(best["state"])
+
     # Second-order polish: L-BFGS reaches a much tighter fit than Adam alone,
-    # which matters because discovery uses second and third derivatives.
+    # which matters because discovery uses second and third derivatives. It
+    # runs in chunks so that validation can stop it once it starts fitting noise.
     if lbfgs_steps > 0:
         if job_id:
             processing_status[job_id] = {
                 "stage": "training",
                 "progress": f"{epochs}/{epochs}",
-                "message": f"🔧 Refining fit with L-BFGS ({lbfgs_steps} iterations)...",
+                "message": f"🔧 Refining fit with L-BFGS (up to {lbfgs_steps} iterations)...",
             }
+        chunk = min(50, lbfgs_steps)
         lbfgs = torch.optim.LBFGS(
-            model.parameters(), lr=1.0, max_iter=lbfgs_steps,
+            model.parameters(), lr=1.0, max_iter=chunk,
             tolerance_grad=1e-12, tolerance_change=1e-15, history_size=50,
             line_search_fn="strong_wolfe",
         )
 
         def closure():
             lbfgs.zero_grad()
-            closure_loss = torch.mean(((model(x_tensor, t_tensor) - u_tensor) / u_scale) ** 2)
+            closure_loss = data_loss(x_tensor, t_tensor, u_tensor)
             closure_loss.backward()
             return closure_loss
 
-        lbfgs.step(closure)
-        with torch.no_grad():
-            losses.append(torch.mean(((model(x_tensor, t_tensor) - u_tensor) / u_scale) ** 2).item())
+        stale_chunks = 0
+        for _ in range(max(1, lbfgs_steps // chunk)):
+            lbfgs.step(closure)
+            with torch.no_grad():
+                losses.append(data_loss(x_tensor, t_tensor, u_tensor).item())
+            if not np.isfinite(losses[-1]):
+                break
+            stale_chunks = 0 if checkpoint() else stale_chunks + 1
+            if stale_chunks >= 3:
+                break
+
+        if best["state"] is not None:
+            model.load_state_dict(best["state"])
+            with torch.no_grad():
+                losses.append(data_loss(x_tensor, t_tensor, u_tensor).item())
+
+    model.validation_loss = best["loss"] if val_mask.any() else None
 
     print(f"Training complete. Final loss: {losses[-1]:.6f}", flush=True)
     if job_id:
