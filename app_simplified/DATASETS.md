@@ -182,6 +182,6 @@ Upload each dataset to PhysForge and verify the discovered equations:
 4. Check for NaN values in data
 
 **If wrong terms appear:**
-1. Adjust the sparsity threshold (default 0.05 of the largest normalised coefficient)
+1. Terms are chosen by cross-validation; pass a fixed `threshold=` to `discover_equation` to compare
 2. Check whether the uploaded grid is dense enough for smooth derivative estimates
 3. Check data quality (smooth derivatives)

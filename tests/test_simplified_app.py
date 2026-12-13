@@ -254,3 +254,39 @@ def test_pinn_normalization_preserves_derivative_units(app_module):
     with torch.no_grad():
         fd = (model(x + eps, t) - model(x - eps, t)) / (2 * eps)
     assert u_x.item() == pytest.approx(fd.item(), rel=1e-2, abs=1e-4)
+
+
+def test_discover_equation_rejects_collinear_spurious_pair(app_module, monkeypatch):
+    """Noise along a direction nearly spanned by u and u**2 (u in [0.8, 1])
+    gives them large opposite-sign coefficients that survive a fixed
+    threshold; cross-validated selection must reject them."""
+    rng = np.random.default_rng(0)
+    n = 1000
+    u = rng.uniform(0.8, 1.0, n)
+    u_xx = 100 * rng.normal(size=n)
+    u_x = rng.normal(size=n)
+    u_t = 0.01 * u_xx + 2 * (1 - u) ** 2 + 0.05 * rng.normal(size=n)
+
+    def column(values):
+        return torch.tensor(values, dtype=torch.float32).reshape(-1, 1)
+
+    def fake_compute_derivatives(_model, _x, _t):
+        return {
+            "u": column(u),
+            "u_x": column(u_x),
+            "u_t": column(u_t),
+            "u_xx": column(u_xx),
+            "u_tt": column(np.zeros(n)),
+            "u_xt": column(np.zeros(n)),
+            "u_xxx": column(rng.normal(size=n)),
+        }
+
+    monkeypatch.setattr(app_module, "compute_derivatives", fake_compute_derivatives)
+    x, t = np.arange(n, dtype=float), np.zeros(n)
+
+    _, fixed, *_ = app_module.discover_equation(model=None, x_data=x, t_data=t, threshold=0.05)
+    assert {"u", "u²"} <= set(fixed)  # the failure mode this guards against
+
+    _, coefficients, *_ = app_module.discover_equation(model=None, x_data=x, t_data=t)
+    assert set(coefficients) == {"u_xx"}
+    assert coefficients["u_xx"] == pytest.approx(0.01, rel=0.01)

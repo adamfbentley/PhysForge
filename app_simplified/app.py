@@ -42,6 +42,11 @@ for directory in (UPLOAD_DIR, RESULTS_DIR, STATIC_DIR):
 TRAINING_EPOCHS = 5000
 # L-BFGS iterations run after Adam to tighten the fit
 LBFGS_STEPS = 1000
+# Term selection: a candidate term set is accepted if its cross-validated
+# relative residual is within this of the best (see select_support)
+CV_TOLERANCE = 0.02
+# Fraction of the x and t ranges excluded at each edge before regression
+EDGE_TRIM = 0.05
 
 # Global status tracker for real-time progress
 processing_status = {}
@@ -323,20 +328,115 @@ def train_pinn_on_data(x_data, t_data, u_data, epochs=TRAINING_EPOCHS, job_id=No
     
     return model, losses
 
-def discover_equation(model, x_data, t_data, threshold: float = 0.05, job_id: Optional[str] = None,
+def stlsq(X, y, threshold):
+    """Sequentially thresholded least squares with normalised thresholding.
+
+    Each column is scaled to unit RMS, so a normalised coefficient measures
+    that term's contribution to u_t. Terms whose normalised coefficient is
+    below ``threshold`` times the largest are pruned and the rest refitted,
+    until the active set stops changing. Raw coefficients depend on units
+    (nu = 0.01 can multiply a u_xx that is O(100)), so thresholding them
+    would prune small-but-real terms. Returns coefficients in physical units.
+    """
+    X_scale = np.sqrt(np.mean(X**2, axis=0))
+    X_scale[X_scale < 1e-10] = 1.0
+    X_norm = X / X_scale
+    active = np.ones(X_norm.shape[1], dtype=bool)
+    coeffs_norm = np.zeros(X_norm.shape[1])
+    for _ in range(X_norm.shape[1] + 1):
+        coeffs_norm = np.zeros(X_norm.shape[1])
+        coeffs_norm[active], *_ = np.linalg.lstsq(X_norm[:, active], y, rcond=None)
+        max_c = np.max(np.abs(coeffs_norm))
+        if max_c == 0:
+            break
+        new_active = np.abs(coeffs_norm) >= threshold * max_c
+        if np.array_equal(new_active, active):
+            break
+        active = new_active
+    return coeffs_norm / X_scale
+
+
+def cv_relative_residual(X, y, support, folds):
+    """K-fold cross-validated residual of a least-squares fit on ``support``,
+    relative to the norm of y (0 = perfect prediction of held-out u_t)."""
+    y_norm_sq = float(np.sum(y**2))
+    if y_norm_sq == 0 or not support.any():
+        return 1.0
+    squared_error = 0.0
+    for k in np.unique(folds):
+        train, test = folds != k, folds == k
+        coeffs, *_ = np.linalg.lstsq(X[train][:, support], y[train], rcond=None)
+        squared_error += float(np.sum((y[test] - X[test][:, support] @ coeffs) ** 2))
+    return float(np.sqrt(squared_error / y_norm_sq))
+
+
+def select_support(X, y, rng, tolerance=CV_TOLERANCE, n_folds=5,
+                   thresholds=np.geomspace(0.005, 0.9, 40)):
+    """Choose which library terms are active, by cross-validation.
+
+    STLSQ is run over a range of thresholds, giving a set of candidate term
+    sets from dense to sparse. Each is scored by its K-fold cross-validated
+    residual, and the sparsest set whose residual is within ``tolerance``
+    (absolute, in relative-residual units) of the best is chosen.
+
+    A single fixed threshold fails on noisy data: noise in the surrogate's
+    derivatives lets nearly collinear terms (e.g. u and u**2 when u is in
+    [0, 1]) take large opposite-sign coefficients that barely improve the fit
+    but stay above any fixed relative threshold.
+
+    Returns (support mask, threshold that produces it, CV residual).
+    """
+    folds = rng.integers(0, n_folds, len(y))
+    candidates = {}
+    for thr in thresholds:
+        support = stlsq(X, y, thr) != 0
+        candidates.setdefault(tuple(support), []).append(thr)
+
+    scored = []
+    for key, thrs in candidates.items():
+        support = np.array(key)
+        if support.any():
+            scored.append((cv_relative_residual(X, y, support, folds), int(support.sum()), support, thrs))
+    best_residual = min(item[0] for item in scored)
+    eligible = [item for item in scored if item[0] <= best_residual + tolerance]
+    residual, _, support, thrs = min(eligible, key=lambda item: (item[1], item[0]))
+    # Representative threshold for this support (used for bootstrap resamples)
+    chosen_threshold = float(np.sqrt(min(thrs) * max(thrs)))
+    return support, chosen_threshold, residual
+
+
+def interior_mask(x_data, t_data, edge_fraction=EDGE_TRIM):
+    """Points away from the edges of the sampled x and t ranges.
+
+    Surrogate derivatives are least reliable near the domain boundary, where
+    the network is constrained from one side only.
+    """
+    keep = np.ones(len(x_data), dtype=bool)
+    for values in (np.asarray(x_data), np.asarray(t_data)):
+        lo, hi = values.min(), values.max()
+        if hi > lo:
+            margin = edge_fraction * (hi - lo)
+            keep &= (values > lo + margin) & (values < hi - margin)
+    return keep
+
+def discover_equation(model, x_data, t_data, threshold: Optional[float] = None, job_id: Optional[str] = None,
                       bootstrap_samples: int = 10, sample_ratio: float = 0.7,
                       seed: Optional[int] = 0) -> tuple:
     """
-    Discover PDE equation from a trained PINN using an iterative sparse regression (STLSQ) with bootstrap
-    stability analysis. Compared to the original single-pass thresholded regression, this method
-    iteratively refits the model after removing small coefficients and estimates the stability of
-    discovered terms via random subsampling.
+    Discover the PDE behind a trained surrogate by sparse regression of u_t on a
+    library of candidate terms, with bootstrap stability analysis.
+
+    Points within EDGE_TRIM of the edges of the x and t ranges are excluded,
+    because surrogate derivatives are least reliable there. The active terms
+    are chosen by cross-validation over a range of STLSQ thresholds (see
+    select_support), unless a fixed ``threshold`` is given.
 
     Args:
         model: Trained PINN model.
         x_data, t_data: Arrays of space/time coordinates (1D).
-        threshold: Pruning threshold, relative to the largest coefficient after each
-                   library column is scaled to unit RMS (i.e. relative term contribution).
+        threshold: Optional fixed STLSQ threshold, relative to the largest coefficient
+                   after each library column is scaled to unit RMS. None (default)
+                   chooses the terms by cross-validation instead.
         job_id: Optional job identifier for UI progress updates.
         bootstrap_samples: Number of bootstrap runs for stability estimation.
         sample_ratio: Fraction of data points used in each bootstrap resample.
@@ -345,7 +445,7 @@ def discover_equation(model, x_data, t_data, threshold: float = 0.05, job_id: Op
     Returns:
         equation_str: Human-readable PDE (e.g., "u_t = 0.010*u_xx - 0.100*u*u_x").
         coefficients: Dictionary of active terms and their coefficients.
-        r_squared: Goodness of fit on full data.
+        r_squared: Goodness of fit on the points used for regression.
         term_names: List of all candidate terms considered.
         stability_freq: Dict mapping term name to selection frequency across bootstraps (0-1).
         coeff_std: Dict mapping term name to standard deviation of coefficients across bootstraps.
@@ -429,6 +529,11 @@ def discover_equation(model, x_data, t_data, threshold: float = 0.05, job_id: Op
     term_names = list(library.keys())
     X_full = np.column_stack([library[name] for name in term_names])
 
+    # Exclude the domain edges, unless that would leave too few points
+    keep = interior_mask(x_data, t_data)
+    if keep.sum() >= max(25, len(keep) // 2):
+        X_full, u_t_np = X_full[keep], u_t_np[keep]
+
     if job_id:
         processing_status[job_id] = {
             "stage": "discovery",
@@ -436,33 +541,18 @@ def discover_equation(model, x_data, t_data, threshold: float = 0.05, job_id: Op
             "message": f"📊 Running sparse regression on {len(term_names)} candidate terms..."
         }
 
-    # ------------------------------------------------------------------
-    # Helper: iterative thresholded least squares (STLSQ)
-    def stlsq(X, y, thr):
-        # Threshold on normalised coefficients: each column is scaled to unit
-        # RMS, so a coefficient measures that term's contribution to u_t. Raw
-        # coefficients depend on units (e.g. nu = 0.01 multiplies a u_xx that
-        # is O(100)), and thresholding them prunes small-but-real terms.
-        X_scale = np.sqrt(np.mean(X**2, axis=0))
-        X_scale[X_scale < 1e-10] = 1.0
-        X_norm = X / X_scale
-        active = np.ones(X_norm.shape[1], dtype=bool)
-        coeffs_norm = np.zeros(X_norm.shape[1])
-        for _ in range(X_norm.shape[1] + 1):
-            coeffs_norm = np.zeros(X_norm.shape[1])
-            coeffs_norm[active], *_ = np.linalg.lstsq(X_norm[:, active], y, rcond=None)
-            max_c = np.max(np.abs(coeffs_norm))
-            if max_c == 0:
-                break
-            new_active = np.abs(coeffs_norm) >= thr * max_c
-            if np.array_equal(new_active, active):
-                break
-            active = new_active
-        return coeffs_norm / X_scale
+    rng = np.random.default_rng(seed)
+    support = None  # set when terms are chosen by cross-validation
+    if threshold is None:
+        if len(u_t_np) >= 25:
+            support, threshold, cv_residual = select_support(X_full, u_t_np, rng)
+            print(f"Selected {int(support.sum())} terms by cross-validation "
+                  f"(threshold {threshold:.3f}, CV residual {cv_residual:.4f})", flush=True)
+        else:
+            threshold = 0.05  # too few points to cross-validate
 
     # ------------------------------------------------------------------
     # Bootstrap stability analysis
-    rng = np.random.default_rng(seed)
     n = len(u_t_np)
     selection_counts = {name: 0 for name in term_names}
     coeff_hist = {name: [] for name in term_names}
@@ -483,8 +573,12 @@ def discover_equation(model, x_data, t_data, threshold: float = 0.05, job_id: Op
                  for name in term_names}
 
     # ------------------------------------------------------------------
-    # Final coefficients using all data
-    final_coeffs = stlsq(X_full, u_t_np, threshold)
+    # Final coefficients using all regression points
+    if support is not None:
+        final_coeffs = np.zeros(len(term_names))
+        final_coeffs[support], *_ = np.linalg.lstsq(X_full[:, support], u_t_np, rcond=None)
+    else:
+        final_coeffs = stlsq(X_full, u_t_np, threshold)
     final_active_coeffs = {}
     active_terms_list = []
     for name, coeff in zip(term_names, final_coeffs):
@@ -499,7 +593,7 @@ def discover_equation(model, x_data, t_data, threshold: float = 0.05, job_id: Op
         equation_str = "u_t = 0 (no significant terms found)"
 
     # ------------------------------------------------------------------
-    # Compute R² on full data using only active terms
+    # Compute R² on the regression points using only active terms
     if len(final_active_coeffs) > 0:
         active_idx = [i for i, name in enumerate(term_names) if name in final_active_coeffs]
         X_active = X_full[:, active_idx]
@@ -512,7 +606,6 @@ def discover_equation(model, x_data, t_data, threshold: float = 0.05, job_id: Op
     r_squared = 1 - ss_res / ss_tot if ss_tot > 0 else 0.0
 
     if job_id:
-        message = "";
         active_count = len(final_active_coeffs)
         if active_count == 0:
             message = "⚠️ No significant terms found - data may be too noisy"

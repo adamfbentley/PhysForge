@@ -51,6 +51,9 @@ loss = mean(((u_pred - u) / std(u)) ** 2)
   so autograd derivatives come out in the data's own units
 - No derivative penalty: penalising u_t or u_xx would bias the recovered
   coefficients towards zero
+- Early stopping: 10% of points are held out, and the weights with the lowest
+  validation loss are kept. On noisy data this stops the network from fitting
+  the noise, which would make its second and third derivatives jagged
 - No assumed equation form
 
 ### 2. Build Term Library
@@ -173,13 +176,34 @@ contribution to `u_t`. Thresholding raw coefficients is unit-dependent: a
 diffusion coefficient of 0.01 multiplies a `u_xx` that can be O(100), and a
 raw threshold would prune it.
 
+### Choosing the Terms by Cross-Validation
+```python
+# 1. Drop points in the outer 5% of the x and t ranges
+# 2. Run STLSQ at 40 thresholds from 0.005 to 0.9 -> candidate term sets
+# 3. Score each set by its 5-fold cross-validated residual
+#    ||u_t - prediction|| / ||u_t||, on held-out points
+# 4. Keep the sparsest set within 0.02 of the best score
+```
+
+A single fixed threshold breaks down on noisy data. Noise in the surrogate's
+derivatives lets nearly collinear terms (for example `u` and `u²` when u lies
+in [0, 1]) take large opposite-sign coefficients. They barely improve the fit,
+but they stay above any fixed relative threshold. Cross-validation drops terms
+that don't improve predictions on held-out points. Passing `threshold=` to
+`discover_equation` restores the fixed-threshold behaviour.
+
+Surrogate derivatives are least reliable at the domain edges, where the
+network is constrained from one side only, so those points are excluded from
+the regression.
+
 ---
 
 ## Performance
 
 ### Computational Cost
-- **Training:** 5000 Adam steps (learning rate decaying 1e-3 → 1e-5), then 1000
-  L-BFGS iterations. The loss is the data misfit only; derivatives are not
+- **Training:** 5000 Adam steps (learning rate decaying 1e-3 → 1e-5), then up
+  to 1000 L-BFGS iterations in chunks of 50, both early-stopped on a 10%
+  validation split. The loss is the data misfit only; derivatives are not
   penalised, because they are the regression inputs.
 - **Discovery:** Uses all uploaded rows and the current candidate library
 - **Total:** The bundled samples train in roughly 5–11 s each on a laptop CPU
