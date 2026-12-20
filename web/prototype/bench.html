@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PhysForge browser feasibility benchmark</title>
+<meta name="claude:search" content="A speed benchmark page that times neural network training steps, derivative evaluation, sparse regression and a surface growth simulation in the current browser, comparing a hand-written JavaScript engine with TensorFlow.js backends, and offers a button to copy the results.">
+<style>body{font:14px system-ui,sans-serif;margin:1rem;max-width:60rem}pre{white-space:pre-wrap;font-size:12px;background:#f4f4f4;padding:.5rem}canvas{width:100%;max-width:600px;border:1px solid #ccc}</style>
+</head><body>
+<h1>Browser feasibility benchmark</h1>
+<p>Times the hand-written MLP engine, TensorFlow.js backends, STLSQ with cross-validation, and the ballistic-deposition sandbox on this device. Takes about a minute. Add <code>?full=1</code> to also run the whole KdV discovery (several minutes).</p>
+<p><button id="copy" disabled>Copy results</button> <span id="copied"></span></p>
+<canvas id="cv" width="600" height="150"></canvas>
+<pre id="out"></pre>
+<script type="module" src="src/bench.js"></script>
+</body></html>

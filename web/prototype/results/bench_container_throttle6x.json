@@ -1,0 +1,68 @@
+{
+ "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.8127.88 Safari/537.36",
+ "hardwareConcurrency": 4,
+ "crossOriginIsolated": false,
+ "started": "2026-12-20T19:26:27.577Z",
+ "hand": [
+  {
+   "net": "2-16-16-16-1",
+   "params": 609,
+   "stepFullMs": 82.7,
+   "stepBatch1024Ms": 11.4,
+   "jetsAllPointsMs": 172
+  },
+  {
+   "net": "2-32-32-32-1",
+   "params": 2241,
+   "stepFullMs": 268,
+   "stepBatch1024Ms": 37.2,
+   "jetsAllPointsMs": 471
+  },
+  {
+   "net": "2-64-64-64-1",
+   "params": 8577,
+   "stepFullMs": 890,
+   "stepBatch1024Ms": 128,
+   "jetsAllPointsMs": 1530
+  }
+ ],
+ "stlsq": {
+  "rows": 5130,
+  "terms": 6,
+  "thresholds": 40,
+  "folds": 5,
+  "ms": 307,
+  "coefficientsOnExactDerivatives": {
+   "u_xxx": -1,
+   "u*u_x": -6
+  }
+ },
+ "growth": {
+  "particlesPerSec": 7720000,
+  "frameMs_L1024_20layers_plusDraw": 2.85,
+  "coarseGrainFit_200snaps_ms": 37.1,
+  "tiltTest_ms": 76.4,
+  "tiltLambda": 1.38
+ },
+ "tfjsSource": "vendor",
+ "tfjs": {
+  "version": "4.22.0",
+  "backends": [
+   {
+    "backend": "wasm",
+    "stepFullMs": 237,
+    "jetsAllPointsMs": 225,
+    "jetsRelDiffVsHand": {
+     "u_x": 8.73e-7,
+     "u_xx": 2.88e-7,
+     "u_xxx": 2.93e-7,
+     "u_t": 2.37e-7
+    },
+    "nestedGrad": "throws: Cannot compute gradient of y=f(x) with respect to x. Make su"
+   }
+  ]
+ },
+ "done": true,
+ "cpuThrottle": 6,
+ "host": "headless Chromium (Playwright) in the cloud container"
+}

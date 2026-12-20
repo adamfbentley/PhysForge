@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PhysForge browser prototype</title>
+<meta name="claude:search" content="A feasibility prototype that trains a small neural network on Korteweg-de Vries soliton data in the browser and shows its derivatives and the equation terms sparse regression picks as training proceeds, with a replay slider. Below it, a live ballistic deposition surface growth sandbox with a coarse-graining slider and a tilt test.">
+<style>
+body{font:14px system-ui,sans-serif;margin:0 auto;padding:.75rem;max-width:56rem;color:#222}
+h1{font-size:1.25rem;margin:.2rem 0}h2{font-size:1.05rem;margin:1.2rem 0 .3rem}
+.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:.4rem}@media(max-width:560px){.grid{grid-template-columns:1fr}}
+canvas{width:100%;height:auto;border:1px solid #ddd;border-radius:4px;background:#fff}
+.row{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;margin:.4rem 0}
+button{font:inherit;padding:.45rem .9rem;border-radius:6px;border:1px solid #888;background:#f6f6f6}
+input[type=range]{flex:1;min-width:10rem}.small{color:#666;font-size:12px}
+#terms span:first-child{display:inline-block}#terms div{display:flex;align-items:center;gap:.4rem;font-family:ui-monospace,monospace;font-size:13px}
+#terms .bar{height:.8rem;background:#3a7bd5;border-radius:2px}#terms .true{outline:2px solid #2a2}
+</style></head><body>
+<h1>Watch a neural network learn the KdV equation</h1>
+<p class="small"><a href="bench.html">Run the speed benchmark on this device</a>. Feasibility prototype (web/prototype). A tanh MLP is fitted to KdV soliton data in a Web Worker, entirely in this browser. Grey: reference derivatives. Blue: the network's derivatives at one time slice. Bars: terms that sparse regression picks from the network's derivatives right now (true equation: u_t = −6·u·u_x − 1·u_xxx, green outline).</p>
+<div class="row"><button id="go">Train</button>
+<label>noise <select id="noise"><option value="0">0%</option><option value="0.05">5%</option><option value="0.1">10%</option></select></label>
+<label>budget <select id="budget"><option value="standard">standard (~35 s on a desktop CPU)</option><option value="short">short (too short: watch it fail)</option></select></label>
+<span id="status" class="small"></span></div>
+<div class="grid"><canvas id="c0" width="400" height="150"></canvas><canvas id="c1" width="400" height="150"></canvas><canvas id="c2" width="400" height="150"></canvas><canvas id="c3" width="400" height="150"></canvas></div>
+<div class="row"><span class="small">replay</span><input id="scrub" type="range" min="0" max="0" value="0" disabled><span id="frameinfo" class="small"></span></div>
+<div id="terms"></div>
+
+<h2>Growth sandbox (ballistic deposition)</h2>
+<p class="small">1024 columns, live. The coarse-graining fit is the naive one (block average + coarse Laplacian), which the project review showed is biased; shown here for speed only.</p>
+<canvas id="g" width="800" height="220"></canvas>
+<div class="row"><button id="gpause">Pause</button><label>coarse-grain l <input id="gl" type="range" min="0" max="5" value="2"></label><span id="glv"></span><button id="tilt">Tilt it</button></div>
+<div id="gfit" class="small"></div><div id="gtilt" class="small"></div>
+<script type="module" src="src/demo.js"></script>
+</body></html>

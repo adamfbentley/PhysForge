@@ -1,0 +1,121 @@
+{
+ "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.8127.88 Safari/537.36",
+ "hardwareConcurrency": 4,
+ "crossOriginIsolated": false,
+ "started": "2026-12-20T19:22:33.184Z",
+ "hand": [
+  {
+   "net": "2-16-16-16-1",
+   "params": 609,
+   "stepFullMs": 22.4,
+   "stepBatch1024Ms": 1.8,
+   "jetsAllPointsMs": 26.8
+  },
+  {
+   "net": "2-32-32-32-1",
+   "params": 2241,
+   "stepFullMs": 50.9,
+   "stepBatch1024Ms": 5.64,
+   "jetsAllPointsMs": 69.3
+  },
+  {
+   "net": "2-64-64-64-1",
+   "params": 8577,
+   "stepFullMs": 131,
+   "stepBatch1024Ms": 20.1,
+   "jetsAllPointsMs": 236
+  }
+ ],
+ "stlsq": {
+  "rows": 5130,
+  "terms": 6,
+  "thresholds": 40,
+  "folds": 5,
+  "ms": 46.5,
+  "coefficientsOnExactDerivatives": {
+   "u_xxx": -1,
+   "u*u_x": -6
+  }
+ },
+ "growth": {
+  "particlesPerSec": 40300000,
+  "frameMs_L1024_20layers_plusDraw": 0.407,
+  "coarseGrainFit_200snaps_ms": 4.64,
+  "tiltTest_ms": 11.9,
+  "tiltLambda": 1.38
+ },
+ "tfjsSource": "vendor",
+ "tfjs": {
+  "version": "4.22.0",
+  "backends": [
+   {
+    "backend": "cpu",
+    "stepFullMs": 165,
+    "jetsAllPointsMs": 618,
+    "jetsRelDiffVsHand": {
+     "u_x": 3.96e-7,
+     "u_xx": 1.68e-7,
+     "u_xxx": 1.98e-7,
+     "u_t": 1.06e-7
+    },
+    "nestedGrad": "throws: Cannot compute gradient of y=f(x) with respect to x. Make su"
+   },
+   {
+    "backend": "wasm",
+    "stepFullMs": 32.7,
+    "jetsAllPointsMs": 30.2,
+    "jetsRelDiffVsHand": {
+     "u_x": 8.73e-7,
+     "u_xx": 2.88e-7,
+     "u_xxx": 2.93e-7,
+     "u_t": 2.37e-7
+    },
+    "nestedGrad": "throws: Cannot compute gradient of y=f(x) with respect to x. Make su"
+   },
+   {
+    "backend": "webgl",
+    "stepFullMs": 58.5,
+    "jetsAllPointsMs": 117,
+    "jetsRelDiffVsHand": {
+     "u_x": 9.07e-7,
+     "u_xx": 3.43e-7,
+     "u_xxx": 5.8e-7,
+     "u_t": 2.45e-7
+    },
+    "nestedGrad": "throws: Cannot compute gradient of y=f(x) with respect to x. Make su"
+   },
+   {
+    "backend": "webgpu",
+    "error": "Backend name 'webgpu' not found in registry"
+   }
+  ]
+ },
+ "full": {
+  "opts": {
+   "adamSteps": 2000,
+   "lbfgsIters": 1000,
+   "subsample": 2000
+  },
+  "totalS": 33.4,
+  "timing": {
+   "adamMs": 20700,
+   "lbfgsMs": 12500,
+   "derivMs": 88.9,
+   "discoverMs": 57.1
+  },
+  "errs": {
+   "u": 0.00553,
+   "u_x": 0.0182,
+   "u_xx": 0.0434,
+   "u_xxx": 0.0964,
+   "u_t": 0.0232
+  },
+  "coefficients": {
+   "u_xxx": -0.97,
+   "u*u_x": -5.92
+  }
+ },
+ "done": true,
+ "cpuThrottle": 1,
+ "host": "headless Chromium (Playwright) in the cloud container"
+}

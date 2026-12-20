@@ -1,0 +1,105 @@
+{
+ "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.8127.88 Safari/537.36",
+ "hardwareConcurrency": 4,
+ "crossOriginIsolated": false,
+ "started": "2026-12-20T19:23:22.631Z",
+ "hand": [
+  {
+   "net": "2-16-16-16-1",
+   "params": 609,
+   "stepFullMs": 100,
+   "stepBatch1024Ms": 14.6,
+   "jetsAllPointsMs": 188
+  },
+  {
+   "net": "2-32-32-32-1",
+   "params": 2241,
+   "stepFullMs": 195,
+   "stepBatch1024Ms": 25.2,
+   "jetsAllPointsMs": 309
+  },
+  {
+   "net": "2-64-64-64-1",
+   "params": 8577,
+   "stepFullMs": 596,
+   "stepBatch1024Ms": 86.5,
+   "jetsAllPointsMs": 1220
+  }
+ ],
+ "stlsq": {
+  "rows": 5130,
+  "terms": 6,
+  "thresholds": 40,
+  "folds": 5,
+  "ms": 257,
+  "coefficientsOnExactDerivatives": {
+   "u_xxx": -1,
+   "u*u_x": -6
+  }
+ },
+ "growth": {
+  "particlesPerSec": 10000000,
+  "frameMs_L1024_20layers_plusDraw": 2.47,
+  "coarseGrainFit_200snaps_ms": 32.4,
+  "tiltTest_ms": 65.1,
+  "tiltLambda": 1.38
+ },
+ "tfjsSource": "vendor",
+ "tfjs": {
+  "version": "4.22.0",
+  "backends": [
+   {
+    "backend": "cpu",
+    "stepFullMs": 799,
+    "jetsAllPointsMs": 2370,
+    "jetsRelDiffVsHand": {
+     "u_x": 3.96e-7,
+     "u_xx": 1.68e-7,
+     "u_xxx": 1.98e-7,
+     "u_t": 1.06e-7
+    },
+    "nestedGrad": "throws: Cannot compute gradient of y=f(x) with respect to x. Make su"
+   },
+   {
+    "backend": "wasm",
+    "stepFullMs": 147,
+    "jetsAllPointsMs": 144,
+    "jetsRelDiffVsHand": {
+     "u_x": 8.73e-7,
+     "u_xx": 2.88e-7,
+     "u_xxx": 2.93e-7,
+     "u_t": 2.37e-7
+    },
+    "nestedGrad": "throws: Cannot compute gradient of y=f(x) with respect to x. Make su"
+   }
+  ]
+ },
+ "full": {
+  "opts": {
+   "adamSteps": 2000,
+   "lbfgsIters": 1000,
+   "subsample": 2000
+  },
+  "totalS": 153,
+  "timing": {
+   "adamMs": 94400,
+   "lbfgsMs": 57400,
+   "derivMs": 479,
+   "discoverMs": 273
+  },
+  "errs": {
+   "u": 0.00553,
+   "u_x": 0.0182,
+   "u_xx": 0.0434,
+   "u_xxx": 0.0964,
+   "u_t": 0.0232
+  },
+  "coefficients": {
+   "u_xxx": -0.97,
+   "u*u_x": -5.92
+  }
+ },
+ "done": true,
+ "cpuThrottle": 4,
+ "host": "headless Chromium (Playwright) in the cloud container"
+}
