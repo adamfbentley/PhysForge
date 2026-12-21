@@ -154,3 +154,26 @@ Common errors:
 ## Notes
 
 The older multi-service architecture described in early project notes is not part of the checked-in runnable code. The current implementation is intentionally a single deployable app for demos and portfolio use.
+
+## Live training trace and samples
+
+### GET `/api/jobs/{job_id}/live?network_version=N`
+
+Loss history and the latest network weights, used by the UI to draw the
+network, loss curve and fitted field while training runs. `losses` is a list of
+`[step, train_loss, held_out_loss, phase]` with `phase` `adam` or `lbfgs`.
+`network` is a framework-neutral snapshot (`sizes`, `activation`, per-layer
+`W`/`b`, input centring/scaling and output mean/std) and is only included when
+`network_version` is newer than `N`. The browser evaluates the network and its
+derivatives from it, so the UI does not depend on PyTorch. The final trace is
+saved to `results/<job_id>_trace.json`.
+
+### GET `/api/jobs/{job_id}/data?max_points=96`
+
+The job's dataset, thinned for plotting: a `(t, x)` matrix for gridded data or
+a random subsample of points otherwise.
+
+### GET `/api/samples` · POST `/api/samples/{id}/run`
+
+Lists the bundled sample datasets (`heat`, `burgers`, `kdv`) with their
+generating equations, and starts a job on one.

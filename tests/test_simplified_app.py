@@ -24,11 +24,13 @@ def app_module(tmp_path, monkeypatch):
     monkeypatch.setattr(module, "UPLOAD_DIR", upload_dir)
     monkeypatch.setattr(module, "RESULTS_DIR", results_dir)
     module.processing_status.clear()
+    module.live_runs.clear()
     module.init_db()
 
     yield module
 
     module.processing_status.clear()
+    module.live_runs.clear()
 
 
 @pytest.fixture()
@@ -167,6 +169,14 @@ def test_process_job_completes_on_gridded_sample_data(app_module, monkeypatch):
     assert isinstance(result["derivative_stable"], bool)
     assert (app_module.RESULTS_DIR / f"{job_id}.png").exists()
 
+    # The training trace (loss history and final weights) is recorded and persisted
+    trace = json.loads(app_module.trace_path(job_id).read_text())
+    assert trace["losses"] and trace["network_version"] >= 1
+    network = trace["network"]
+    assert network["sizes"] == [2, 64, 64, 64, 1]
+    assert network["parameters"] == 8577
+    assert len(network["layers"][0]["W"]) == 64 and len(network["layers"][0]["W"][0]) == 2
+
 
 def test_discover_equation_identifies_sparse_term(app_module, monkeypatch):
     def fake_compute_derivatives(_model, _x, _t):
@@ -290,3 +300,69 @@ def test_discover_equation_rejects_collinear_spurious_pair(app_module, monkeypat
     _, coefficients, *_ = app_module.discover_equation(model=None, x_data=x, t_data=t)
     assert set(coefficients) == {"u_xx"}
     assert coefficients["u_xx"] == pytest.approx(0.01, rel=0.01)
+
+
+def test_network_snapshot_reproduces_model_output(app_module):
+    """The browser evaluates the network from the snapshot, so a plain numpy
+    forward pass over it must match the torch model."""
+    torch.manual_seed(0)
+    model = app_module.PINN()
+    model.set_normalization(np.array([0.0, 2.0]), np.array([0.0, 1.0]), np.array([-1.0, 3.0]))
+    snap = json.loads(json.dumps(app_module.network_snapshot(model, digits=8)))
+
+    x, t = np.array([0.3, 1.7]), np.array([0.2, 0.9])
+    h = (np.stack([x, t], axis=1) - snap["in_center"]) / snap["in_half_range"]
+    for i, layer in enumerate(snap["layers"]):
+        h = h @ np.array(layer["W"]).T + np.array(layer["b"])
+        if i < len(snap["layers"]) - 1:
+            h = np.tanh(h)
+    u = h[:, 0] * snap["out_std"] + snap["out_mean"]
+
+    np.testing.assert_allclose(u, app_module.predict(model, x, t), rtol=1e-4, atol=1e-5)
+
+
+def test_live_endpoint_sends_weights_only_when_newer(client, app_module):
+    model = app_module.PINN()
+    app_module.record_trace("live-job", [[0, 1.0, 1.1, "adam"]], model, phase="adam")
+    app_module.processing_status["live-job"] = {"stage": "training", "progress": "0/5", "message": "go"}
+
+    first = client.get("/api/jobs/live-job/live").json()
+    assert first["stage"] == "training"
+    assert first["losses"] == [[0, 1.0, 1.1, "adam"]]
+    assert first["network_version"] == 1
+    assert first["network"]["sizes"] == [2, 64, 64, 64, 1]
+
+    again = client.get("/api/jobs/live-job/live?network_version=1").json()
+    assert again["network"] is None
+
+    assert client.get("/api/jobs/unknown/live").status_code == 404
+
+
+def test_sample_run_creates_job(client, app_module, monkeypatch):
+    calls = []
+    monkeypatch.setattr(app_module, "process_job", lambda job_id, filepath: calls.append(filepath))
+
+    samples = client.get("/api/samples").json()
+    assert {s["id"] for s in samples} == {"heat", "burgers", "kdv"}
+
+    response = client.post("/api/samples/heat/run")
+    assert response.status_code == 200
+    job_id = response.json()["job_id"]
+    assert calls and (app_module.UPLOAD_DIR / f"{job_id}.csv").exists()
+    assert client.get(f"/api/jobs/{job_id}").json()["dataset_name"] == "sample_heat_equation.csv"
+
+    assert client.post("/api/samples/nope/run").status_code == 404
+
+
+def test_data_endpoint_thins_gridded_data(client, app_module):
+    xs, ts = np.linspace(0, 1, 50), np.linspace(0, 2, 40)
+    X, T = np.meshgrid(xs, ts)
+    df = pd.DataFrame({"x": X.ravel(), "t": T.ravel(), "u": (X + 10 * T).ravel()})
+    df.to_csv(app_module.UPLOAD_DIR / "grid-job.csv", index=False)
+
+    data = client.get("/api/jobs/grid-job/data?max_points=20").json()
+    assert data["grid"] is True and data["n_points"] == 2000
+    assert len(data["x"]) == 20 and len(data["t"]) == 20
+    assert data["u"][-1][0] == pytest.approx(data["x"][0] + 10 * data["t"][-1])
+
+    assert client.get("/api/jobs/missing/data").status_code == 404

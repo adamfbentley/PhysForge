@@ -3,862 +3,1334 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>PhysForge</title>
+  <title>PhysForge · PDE discovery from data</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet" />
   <style>
     :root {
-      --bg: #0b1220;
-      --panel: #0f172a;
-      --border: #1f2a44;
-      --text: #e5e7eb;
-      --muted: #9ca3af;
-      --accent: #60a5fa;
-      --good: #34d399;
+      --bg: #05070d;
+      --bg2: #0a0e19;
+      --panel: rgba(13, 18, 32, 0.78);
+      --panel-solid: #0d1220;
+      --line: rgba(120, 140, 190, 0.14);
+      --line-strong: rgba(120, 140, 190, 0.28);
+      --text: #e8ecf6;
+      --muted: #8b95ad;
+      --dim: #5b6580;
+      --cyan: #38d9f5;
+      --violet: #a78bfa;
+      --amber: #fbb040;
+      --pos: #38d9f5;
+      --neg: #ff8a4c;
+      --good: #4ade80;
       --warn: #fbbf24;
       --bad: #fb7185;
-      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
-      --sans: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Arial, "Noto Sans";
-      --radius: 14px;
+      --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      --sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+      --radius: 16px;
     }
-    * {
-      box-sizing: border-box;
-    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; }
     body {
-      margin: 0;
       font-family: var(--sans);
-      background:
-        radial-gradient(1200px 600px at 20% 0%, rgba(96, 165, 250, 0.18), transparent 60%),
-        radial-gradient(900px 500px at 80% 20%, rgba(52, 211, 153, 0.12), transparent 55%),
-        var(--bg);
       color: var(--text);
+      background: var(--bg);
       min-height: 100vh;
+      -webkit-font-smoothing: antialiased;
     }
+    body::before {
+      content: "";
+      position: fixed; inset: 0;
+      background:
+        radial-gradient(900px 520px at 12% -10%, rgba(56, 217, 245, 0.13), transparent 60%),
+        radial-gradient(800px 600px at 95% 10%, rgba(167, 139, 250, 0.12), transparent 60%),
+        radial-gradient(700px 500px at 50% 110%, rgba(251, 176, 64, 0.06), transparent 60%);
+      pointer-events: none; z-index: -2;
+    }
+    body::after {
+      content: "";
+      position: fixed; inset: 0;
+      background-image:
+        linear-gradient(rgba(120, 140, 190, 0.05) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(120, 140, 190, 0.05) 1px, transparent 1px);
+      background-size: 44px 44px;
+      mask-image: radial-gradient(ellipse at 50% 0%, black 30%, transparent 80%);
+      pointer-events: none; z-index: -1;
+    }
+    a { color: var(--cyan); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    /* ---------- Header ---------- */
     header {
-      height: 56px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 0 18px;
-      border-bottom: 1px solid var(--border);
-      background: rgba(15, 23, 42, 0.7);
-      backdrop-filter: blur(10px);
-      position: sticky;
-      top: 0;
-      z-index: 10;
+      position: sticky; top: 0; z-index: 20;
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 14px 24px;
+      background: rgba(5, 7, 13, 0.72);
+      backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--line);
     }
-    .brand {
-      display: flex;
-      gap: 10px;
-      align-items: center;
-      font-weight: 650;
-      letter-spacing: 0.2px;
-    }
-    .brand .dot {
-      width: 10px;
-      height: 10px;
-      border-radius: 999px;
-      background: linear-gradient(135deg, var(--accent), var(--good));
-      box-shadow: 0 0 0 4px rgba(96, 165, 250, 0.12);
-    }
-    .header-right {
-      display: flex;
-      gap: 10px;
-      align-items: center;
-      color: var(--muted);
-      font-size: 13px;
-    }
-    .layout {
-      display: grid;
-      grid-template-columns: 360px 1fr;
-      gap: 14px;
-      padding: 14px;
-    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand svg { display: block; }
+    .brand-name { font-weight: 800; font-size: 18px; letter-spacing: -0.02em; }
+    .brand-tag { color: var(--muted); font-size: 13px; margin-left: 4px; }
+    .header-right { display: flex; align-items: center; gap: 18px; font-size: 13px; color: var(--muted); }
+    .status-dot { display: inline-flex; align-items: center; gap: 8px; }
+    .status-dot i { width: 8px; height: 8px; border-radius: 50%; background: var(--dim); box-shadow: 0 0 0 3px rgba(91, 101, 128, 0.2); }
+    .status-dot.ok i { background: var(--good); box-shadow: 0 0 0 3px rgba(74, 222, 128, 0.18), 0 0 12px rgba(74, 222, 128, 0.6); }
+    .status-dot.down i { background: var(--bad); box-shadow: 0 0 0 3px rgba(251, 113, 133, 0.2); }
+
+    /* ---------- Layout ---------- */
+    .shell { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 20px; padding: 20px 24px 40px; max-width: 1640px; margin: 0 auto; }
+    .rail { display: flex; flex-direction: column; gap: 16px; position: sticky; top: 78px; align-self: start; max-height: calc(100vh - 96px); overflow: auto; }
+    .main { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
     .panel {
-      background: rgba(15, 23, 42, 0.86);
-      border: 1px solid var(--border);
+      background: var(--panel);
+      border: 1px solid var(--line);
       border-radius: var(--radius);
-      padding: 14px;
-      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+      padding: 18px;
+      box-shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 20px 50px rgba(0, 0, 0, 0.35);
+      backdrop-filter: blur(6px);
+      min-width: 0;
     }
-    .panel h2 {
-      margin: 0 0 10px 0;
-      font-size: 14px;
-      color: #cbd5e1;
-      letter-spacing: 0.4px;
-      text-transform: uppercase;
-      font-weight: 700;
+    .eyebrow { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.12em; color: var(--muted); margin: 0 0 12px; }
+    .panel-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; }
+    .panel-head h2 { margin: 0; font-size: 16px; font-weight: 700; letter-spacing: -0.01em; }
+    .panel-head .sub { color: var(--muted); font-size: 12.5px; font-family: var(--mono); }
+    .muted { color: var(--muted); }
+    .small { font-size: 12.5px; line-height: 1.5; }
+
+    /* ---------- Rail: samples & upload ---------- */
+    .samples { display: flex; flex-direction: column; gap: 8px; }
+    .sample {
+      all: unset; cursor: pointer; display: block;
+      padding: 12px 14px; border-radius: 12px;
+      border: 1px solid var(--line);
+      background: linear-gradient(135deg, rgba(56, 217, 245, 0.06), rgba(167, 139, 250, 0.04));
+      transition: border-color .15s, transform .08s, background .15s;
     }
-    .subtle {
-      color: var(--muted);
-      font-size: 13px;
-      line-height: 1.35;
+    .sample:hover { border-color: rgba(56, 217, 245, 0.55); background: linear-gradient(135deg, rgba(56, 217, 245, 0.12), rgba(167, 139, 250, 0.08)); }
+    .sample:active { transform: translateY(1px); }
+    .sample:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+    .sample .name { display: flex; justify-content: space-between; align-items: center; font-weight: 700; font-size: 14px; }
+    .sample .name span { font-size: 11px; color: var(--cyan); font-weight: 600; }
+    .sample .eq { font-family: var(--mono); font-size: 11.5px; color: var(--muted); margin-top: 4px; }
+    .sample[disabled] { opacity: .5; cursor: wait; }
+    .drop {
+      display: block; margin-top: 10px; padding: 16px; border-radius: 12px; text-align: center; cursor: pointer;
+      border: 1px dashed var(--line-strong); color: var(--muted); font-size: 13px;
+      transition: border-color .15s, background .15s;
     }
-    .upload {
-      border: 1px dashed rgba(96, 165, 250, 0.6);
-      border-radius: 12px;
-      padding: 14px;
-      background: rgba(2, 6, 23, 0.35);
-      cursor: pointer;
-      transition: border-color 0.15s ease, background 0.15s ease;
+    .drop:hover, .drop.over { border-color: var(--violet); background: rgba(167, 139, 250, 0.07); color: var(--text); }
+    .drop b { color: var(--text); }
+    .drop code { font-family: var(--mono); font-size: 12px; color: var(--violet); }
+    input[type="file"] { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; }
+    #uploadStatus { margin-top: 8px; min-height: 18px; }
+
+    .runs { display: flex; flex-direction: column; gap: 6px; }
+    .run {
+      all: unset; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 9px 11px; border-radius: 10px; border: 1px solid transparent; font-size: 13px;
     }
-    .upload:hover {
-      border-color: rgba(96, 165, 250, 1);
-      background: rgba(2, 6, 23, 0.55);
+    .run:hover { background: rgba(120, 140, 190, 0.07); }
+    .run.active { border-color: rgba(56, 217, 245, 0.45); background: rgba(56, 217, 245, 0.07); }
+    .run .rn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+    .run .rt { color: var(--dim); font-size: 11.5px; font-family: var(--mono); }
+    .tag { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; padding: 3px 8px; border-radius: 999px; border: 1px solid var(--line-strong); color: var(--muted); white-space: nowrap; }
+    .tag.completed { color: var(--good); border-color: rgba(74, 222, 128, 0.4); }
+    .tag.failed { color: var(--bad); border-color: rgba(251, 113, 133, 0.4); }
+    .tag.processing, .tag.queued { color: var(--amber); border-color: rgba(251, 176, 64, 0.45); }
+    .tag.processing::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--amber); margin-right: 6px; vertical-align: 1px; animation: blink 1s infinite; }
+    @keyframes blink { 50% { opacity: 0.2; } }
+
+    /* ---------- Hero ---------- */
+    .hero { display: flex; justify-content: space-between; align-items: flex-end; gap: 24px; flex-wrap: wrap; padding: 4px 4px 0; }
+    .hero h1 { margin: 0; font-size: clamp(26px, 3vw, 38px); line-height: 1.1; letter-spacing: -0.03em; font-weight: 800; }
+    .hero h1 em { font-style: normal; background: linear-gradient(90deg, var(--cyan), var(--violet)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+    .hero p { margin: 10px 0 0; color: var(--muted); max-width: 640px; font-size: 14.5px; line-height: 1.55; }
+    .run-title { font-family: var(--mono); font-size: 13px; color: var(--muted); }
+    .run-title b { color: var(--text); font-weight: 500; }
+
+    /* ---------- Pipeline stepper ---------- */
+    .stepper { display: grid; grid-template-columns: repeat(5, 1fr); gap: 0; position: relative; }
+    .step { position: relative; padding: 0 8px; text-align: center; }
+    .step::before { content: ""; position: absolute; top: 15px; left: -50%; width: 100%; height: 2px; background: var(--line-strong); z-index: 0; }
+    .step:first-child::before { display: none; }
+    .step.done::before, .step.active::before { background: linear-gradient(90deg, var(--cyan), var(--violet)); }
+    .step .num { position: relative; z-index: 1; width: 32px; height: 32px; margin: 0 auto; border-radius: 50%; display: grid; place-items: center; font-family: var(--mono); font-size: 13px; font-weight: 700; background: var(--panel-solid); border: 2px solid var(--line-strong); color: var(--dim); transition: all .3s; }
+    .step.done .num { border-color: var(--cyan); color: var(--bg); background: var(--cyan); }
+    .step.active .num { border-color: var(--violet); color: var(--violet); box-shadow: 0 0 0 6px rgba(167, 139, 250, 0.15), 0 0 24px rgba(167, 139, 250, 0.5); animation: pulse 1.6s infinite; }
+    @keyframes pulse { 50% { box-shadow: 0 0 0 10px rgba(167, 139, 250, 0.05), 0 0 30px rgba(167, 139, 250, 0.7); } }
+    .step .lbl { margin-top: 8px; font-size: 12.5px; font-weight: 600; }
+    .step .hint { font-size: 11px; color: var(--dim); margin-top: 2px; }
+    .step.active .lbl { color: var(--violet); }
+    #stageMsg { margin-top: 14px; font-family: var(--mono); font-size: 12.5px; color: var(--muted); text-align: center; min-height: 18px; }
+    .bar { height: 3px; border-radius: 3px; background: rgba(120, 140, 190, 0.12); overflow: hidden; margin-top: 10px; }
+    .bar > div { height: 100%; width: 0; background: linear-gradient(90deg, var(--cyan), var(--violet)); transition: width .4s ease; box-shadow: 0 0 12px var(--cyan); }
+
+    /* ---------- Network + loss ---------- */
+    .row2 { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr); gap: 20px; }
+    .netwrap { position: relative; width: 100%; height: 460px; }
+    .netwrap canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+    .legend { display: flex; gap: 16px; flex-wrap: wrap; align-items: center; font-size: 11.5px; color: var(--muted); margin-top: 10px; }
+    .legend i { display: inline-block; width: 18px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 6px; }
+    .legend .sw { width: 54px; height: 8px; border-radius: 4px; background: linear-gradient(90deg, var(--neg), #1a2033, var(--pos)); }
+    .probe { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+    .probe b { color: var(--text); font-weight: 500; }
+    .lossbox { display: flex; flex-direction: column; gap: 14px; }
+    .losswrap { position: relative; flex: 1; min-height: 250px; }
+    .losswrap canvas { width: 100%; height: 100%; display: block; }
+    .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .stat { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: rgba(5, 7, 13, 0.35); }
+    .stat .k { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; font-weight: 600; }
+    .stat .v { font-family: var(--mono); font-size: 17px; margin-top: 4px; font-weight: 500; }
+
+    /* ---------- Fields ---------- */
+    .fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+    .field h3 { margin: 0 0 8px; font-size: 12.5px; font-weight: 600; color: var(--muted); display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .field h3 b { color: var(--text); font-weight: 600; }
+    .fieldcanvas { position: relative; aspect-ratio: 4 / 3; border-radius: 10px; overflow: hidden; border: 1px solid var(--line); background: #070a12; cursor: crosshair; }
+    .fieldcanvas canvas { width: 100%; height: 100%; display: block; }
+    .fieldcanvas .axis { position: absolute; font-family: var(--mono); font-size: 10.5px; color: rgba(232, 236, 246, 0.6); pointer-events: none; text-shadow: 0 1px 2px #000; }
+    .fieldcanvas .empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--dim); font-size: 12.5px; text-align: center; padding: 12px; }
+    .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 9px; padding: 2px; gap: 2px; flex-wrap: wrap; }
+    .seg button { all: unset; cursor: pointer; font-family: var(--mono); font-size: 11px; padding: 3px 7px; border-radius: 7px; color: var(--muted); }
+    .seg button:hover { color: var(--text); }
+    .seg button.on { background: rgba(167, 139, 250, 0.18); color: var(--violet); }
+    .seg button:focus-visible { outline: 2px solid var(--violet); }
+    .scale { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-family: var(--mono); font-size: 10.5px; color: var(--dim); }
+    .scale canvas { flex: 1 1 0; width: 0; min-width: 0; height: 6px; border-radius: 3px; }
+
+    /* ---------- Discovery ---------- */
+    .eqbox {
+      position: relative; padding: 26px 22px; border-radius: 14px; text-align: center; overflow-x: auto;
+      background: radial-gradient(600px 160px at 50% 0%, rgba(56, 217, 245, 0.10), transparent 70%), rgba(5, 7, 13, 0.5);
+      border: 1px solid var(--line);
     }
-    .upload.dragover {
-      border-color: rgba(52, 211, 153, 1);
-      background: rgba(2, 6, 23, 0.65);
+    .eq { display: inline-flex; align-items: center; gap: 10px; font-size: clamp(20px, 2.4vw, 30px); font-family: "Cambria Math", "STIX Two Math", "Times New Roman", serif; white-space: nowrap; }
+    .eq .op { color: var(--muted); margin: 0 2px; }
+    .eq .coef { font-family: var(--mono); font-size: 0.72em; color: var(--cyan); }
+    .frac { display: inline-flex; flex-direction: column; align-items: center; vertical-align: middle; font-size: 0.78em; line-height: 1.1; }
+    .frac > span:first-child { border-bottom: 1.5px solid currentColor; padding: 0 3px 2px; }
+    .frac > span:last-child { padding: 2px 3px 0; }
+    .eq-placeholder { color: var(--dim); font-size: 15px; font-family: var(--sans); }
+    .eqmeta { display: flex; justify-content: center; gap: 10px; margin-top: 14px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+    .truth { font-family: var(--mono); font-size: 12px; color: var(--muted); margin-top: 12px; }
+    .truth b { color: var(--amber); font-weight: 500; }
+    .pill { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 999px; border: 1px solid var(--line-strong); font-size: 11.5px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; }
+    .pill.good { color: var(--good); border-color: rgba(74, 222, 128, 0.45); background: rgba(74, 222, 128, 0.07); }
+    .pill.warn { color: var(--warn); border-color: rgba(251, 191, 36, 0.45); background: rgba(251, 191, 36, 0.07); }
+    .pill.bad { color: var(--bad); border-color: rgba(251, 113, 133, 0.45); background: rgba(251, 113, 133, 0.07); }
+    .library { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; margin-top: 16px; }
+    .term { border: 1px solid var(--line); border-radius: 12px; padding: 12px 10px; text-align: center; background: rgba(5, 7, 13, 0.35); transition: all .3s; }
+    .term .tm { font-family: "Cambria Math", "STIX Two Math", "Times New Roman", serif; font-size: 18px; min-height: 40px; display: flex; align-items: center; justify-content: center; }
+    .term .tc { font-family: var(--mono); font-size: 12px; margin-top: 6px; color: var(--dim); }
+    .term .tf { height: 4px; border-radius: 2px; background: rgba(120, 140, 190, 0.12); margin-top: 8px; overflow: hidden; }
+    .term .tf > div { height: 100%; background: var(--dim); }
+    .term .tl { font-size: 10.5px; color: var(--dim); margin-top: 4px; }
+    .term.on { border-color: rgba(56, 217, 245, 0.5); background: linear-gradient(180deg, rgba(56, 217, 245, 0.10), rgba(5, 7, 13, 0.35)); box-shadow: 0 0 24px rgba(56, 217, 245, 0.08); }
+    .term.on .tc { color: var(--cyan); }
+    .term.on .tf > div { background: linear-gradient(90deg, var(--cyan), var(--violet)); }
+    .term.shaky .tf > div { background: var(--warn); }
+    .metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-top: 16px; }
+    .caveat { margin-top: 16px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); background: rgba(251, 176, 64, 0.04); font-size: 12.5px; color: var(--muted); line-height: 1.55; }
+    .caveat b { color: var(--text); }
+    .btn { all: unset; cursor: pointer; font-size: 12px; font-weight: 600; padding: 6px 11px; border-radius: 9px; border: 1px solid var(--line-strong); color: var(--muted); }
+    .btn:hover { color: var(--text); border-color: var(--cyan); }
+    .btn:focus-visible { outline: 2px solid var(--cyan); }
+
+    details.log { font-size: 12.5px; }
+    details.log summary { cursor: pointer; color: var(--muted); font-weight: 600; }
+    .logbox { margin-top: 10px; font-family: var(--mono); font-size: 11.5px; line-height: 1.55; max-height: 200px; overflow: auto; color: var(--muted); }
+    .logbox .t { color: var(--dim); }
+    footer { text-align: center; color: var(--dim); font-size: 12px; padding: 10px 0 0; }
+
+    @media (max-width: 1180px) {
+      .row2 { grid-template-columns: 1fr; }
+      .library { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     }
-    .row {
-      display: flex;
-      gap: 10px;
-      align-items: center;
-      justify-content: space-between;
-    }
-    .btn {
-      appearance: none;
-      border: 1px solid var(--border);
-      background: rgba(2, 6, 23, 0.4);
-      color: var(--text);
-      padding: 10px 12px;
-      border-radius: 12px;
-      cursor: pointer;
-      font-weight: 650;
-      font-size: 13px;
-      transition: transform 0.06s ease, border-color 0.15s ease, background 0.15s ease;
-    }
-    .btn:hover {
-      border-color: rgba(96, 165, 250, 0.65);
-      background: rgba(2, 6, 23, 0.55);
-    }
-    .btn:active {
-      transform: translateY(1px);
-    }
-    .btn.primary {
-      border-color: rgba(96, 165, 250, 0.7);
-      background: linear-gradient(135deg, rgba(96, 165, 250, 0.25), rgba(52, 211, 153, 0.12));
-    }
-    .btn:disabled {
-      opacity: 0.5;
-      cursor: not-allowed;
-    }
-    /* Hide file input but keep it accessible */
-    input[type="file"] {
-      position: absolute;
-      left: -9999px;
-      width: 1px;
-      height: 1px;
-      opacity: 0;
-    }
-    .list {
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-    }
-    .job {
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 12px;
-      background: rgba(2, 6, 23, 0.35);
-      cursor: pointer;
-      transition: border-color 0.15s ease, transform 0.08s ease, background 0.15s ease;
-    }
-    .job:hover {
-      border-color: rgba(96, 165, 250, 0.6);
-      background: rgba(2, 6, 23, 0.5);
-    }
-    .job:active {
-      transform: translateY(1px);
-    }
-    .badge {
-      font-size: 12px;
-      font-weight: 700;
-      padding: 4px 8px;
-      border-radius: 999px;
-      border: 1px solid var(--border);
-      color: #cbd5e1;
-      background: rgba(15, 23, 42, 0.8);
-      text-transform: uppercase;
-      letter-spacing: 0.3px;
-    }
-    .badge.completed {
-      border-color: rgba(52, 211, 153, 0.5);
-      color: var(--good);
-    }
-    .badge.failed {
-      border-color: rgba(251, 113, 133, 0.55);
-      color: var(--bad);
-    }
-    .badge.processing {
-      border-color: rgba(251, 191, 36, 0.55);
-      color: var(--warn);
-    }
-    .badge.queued {
-      border-color: rgba(96, 165, 250, 0.55);
-      color: var(--accent);
-    }
-    .main {
-      display: grid;
-      grid-template-rows: auto auto 1fr;
-      gap: 14px;
-    }
-    .card {
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 14px;
-      background: rgba(15, 23, 42, 0.86);
-    }
-    .card-title {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 10px;
-    }
-    .card-title h3 {
-      margin: 0;
-      font-size: 15px;
-      letter-spacing: 0.2px;
-    }
-    .statusline {
-      color: var(--muted);
-      font-size: 13px;
-    }
-    .equation {
-      font-family: var(--mono);
-      background: rgba(2, 6, 23, 0.55);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 14px;
-      font-size: 14px;
-      white-space: pre-wrap;
-      overflow: auto;
-      min-height: 52px;
-    }
-    .grid2 {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 14px;
-    }
-    .metrics {
-      display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-      gap: 10px;
-    }
-    .metric {
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 10px;
-      background: rgba(2, 6, 23, 0.35);
-    }
-    .metric .k {
-      color: var(--muted);
-      font-size: 12px;
-    }
-    .metric .v {
-      font-weight: 800;
-      font-size: 16px;
-      margin-top: 4px;
-    }
-    .table {
-      width: 100%;
-      border-collapse: collapse;
-      font-family: var(--mono);
-      font-size: 12.5px;
-      overflow: hidden;
-      border-radius: 12px;
-      border: 1px solid var(--border);
-    }
-    .table th, .table td {
-      padding: 10px 10px;
-      border-bottom: 1px solid rgba(31, 42, 68, 0.8);
-      text-align: left;
-      background: rgba(2, 6, 23, 0.28);
-    }
-    .table th {
-      color: #cbd5e1;
-      font-weight: 800;
-      letter-spacing: 0.3px;
-      text-transform: uppercase;
-      font-size: 11px;
-      background: rgba(2, 6, 23, 0.45);
-    }
-    .table tr:hover td {
-      background: rgba(2, 6, 23, 0.45);
-    }
-    .unstable td {
-      color: var(--bad);
-      font-weight: 700;
-    }
-    .pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      padding: 6px 10px;
-      border-radius: 999px;
-      border: 1px solid var(--border);
-      font-size: 12px;
-      font-weight: 800;
-      letter-spacing: 0.2px;
-      background: rgba(2, 6, 23, 0.35);
-    }
-    .pill.good {
-      border-color: rgba(52, 211, 153, 0.55);
-      color: var(--good);
-    }
-    .pill.warn {
-      border-color: rgba(251, 191, 36, 0.55);
-      color: var(--warn);
-    }
-    .pill.bad {
-      border-color: rgba(251, 113, 133, 0.55);
-      color: var(--bad);
-    }
-    .viz {
-      width: 100%;
-      border-radius: 12px;
-      border: 1px solid var(--border);
-      background: rgba(2, 6, 23, 0.2);
-      display: block;
-    }
-    .console {
-      grid-column: 1 / -1;
-      background: rgba(2, 6, 23, 0.55);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 12px;
-    }
-    .console-head {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 8px;
-    }
-    .console-head h2 {
-      margin: 0;
-      font-size: 13px;
-      text-transform: uppercase;
-      letter-spacing: 0.4px;
-      color: #cbd5e1;
-    }
-    .logbox {
-      font-family: var(--mono);
-      font-size: 12.5px;
-      line-height: 1.4;
-      max-height: 220px;
-      overflow: auto;
-      border-radius: 12px;
-      border: 1px solid rgba(31, 42, 68, 0.8);
-      background: rgba(0, 0, 0, 0.25);
-      padding: 10px;
-    }
-    .logline {
-      margin: 0 0 6px 0;
-      color: #cbd5e1;
-    }
-    .logline .t {
-      color: #94a3b8;
-    }
-    .logline .lvl-info {
-      color: #7dd3fc;
-    }
-    .logline .lvl-warn {
-      color: #fde68a;
-    }
-    .logline .lvl-ok {
-      color: #86efac;
-    }
-    .logline .lvl-err {
-      color: #fda4af;
-    }
-    .progresswrap {
-      margin-top: 10px;
-    }
-    .bar {
-      height: 8px;
-      border-radius: 999px;
-      background: rgba(148, 163, 184, 0.15);
-      overflow: hidden;
-      border: 1px solid rgba(31, 42, 68, 0.8);
-    }
-    .bar > div {
-      height: 100%;
-      width: 0%;
-      background: linear-gradient(90deg, rgba(96, 165, 250, 0.9), rgba(52, 211, 153, 0.85));
-      transition: width 0.25s ease;
-    }
-    @media (max-width: 980px) {
-      .layout {
-        grid-template-columns: 1fr;
-      }
-      .metrics {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-      }
-      .grid2 {
-        grid-template-columns: 1fr;
-      }
+    @media (max-width: 900px) {
+      .shell { grid-template-columns: 1fr; padding: 14px; }
+      .rail { position: static; max-height: none; }
+      .fields { grid-template-columns: 1fr; }
+      .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .netwrap { height: 360px; }
+      .brand-tag { display: none; }
+      .step .hint { display: none; }
     }
   </style>
 </head>
 <body>
   <header>
-    <div class="brand"><span class="dot"></span>PhysForge</div>
+    <div class="brand">
+      <svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true">
+        <defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#38d9f5"/><stop offset="1" stop-color="#a78bfa"/></linearGradient></defs>
+        <rect x="1" y="1" width="28" height="28" rx="8" fill="none" stroke="url(#lg)" stroke-width="1.6"/>
+        <circle cx="8" cy="11" r="2" fill="#38d9f5"/><circle cx="8" cy="19" r="2" fill="#38d9f5"/>
+        <circle cx="15" cy="8" r="2" fill="#a78bfa"/><circle cx="15" cy="15" r="2" fill="#a78bfa"/><circle cx="15" cy="22" r="2" fill="#a78bfa"/>
+        <circle cx="22" cy="15" r="2.4" fill="#fbb040"/>
+        <path d="M8 11L15 8M8 11L15 15M8 11L15 22M8 19L15 8M8 19L15 15M8 19L15 22M15 8L22 15M15 15L22 15M15 22L22 15" stroke="url(#lg)" stroke-width="0.7" opacity="0.7"/>
+      </svg>
+      <span class="brand-name">PhysForge</span>
+      <span class="brand-tag">find the equation behind your data</span>
+    </div>
     <div class="header-right">
-      <span id="serverStatus">API: unknown</span>
-      <span>•</span>
-      <span id="nowTime"></span>
+      <a href="https://github.com/adamfbentley/PhysForge" target="_blank" rel="noopener">GitHub</a>
+      <span id="serverStatus" class="status-dot"><i></i><span>connecting</span></span>
     </div>
   </header>
 
-  <div class="layout">
-    <!-- Sidebar -->
-    <section class="panel">
-      <h2>Dataset</h2>
-      <div class="subtle">Upload a CSV containing columns <span style="font-family:var(--mono);">x, t, u</span>.</div>
-      <div style="height:10px"></div>
-      <div class="upload" id="uploadZone" role="button" tabindex="0" aria-label="Upload CSV">
-        <div class="row">
-          <div>
-            <div style="font-weight:800; margin-bottom:4px;">Upload CSV</div>
-            <div class="subtle">Drop file here or click to browse.</div>
-          </div>
-          <button class="btn primary" id="browseBtn" type="button">Browse</button>
-        </div>
-        <input type="file" id="fileInput" accept=".csv" />
-      </div>
-      <div id="uploadStatus" style="margin-top:10px;" class="subtle"></div>
-      <div style="height:18px"></div>
-      <h2>Jobs</h2>
-      <div id="jobsList" class="list">
-        <div class="subtle">Loading…</div>
-      </div>
-    </section>
+  <div class="shell">
+    <!-- ===== Rail ===== -->
+    <aside class="rail">
+      <section class="panel">
+        <p class="eyebrow">Try a sample</p>
+        <div id="samples" class="samples"><div class="muted small">Loading samples…</div></div>
+        <label class="drop" id="dropZone" tabindex="0">
+          <b>Upload your own CSV</b><br />
+          drop a file with columns <code>x, t, u</code>
+          <input type="file" id="fileInput" accept=".csv" />
+        </label>
+        <div id="uploadStatus" class="small muted"></div>
+      </section>
+      <section class="panel">
+        <p class="eyebrow">Runs</p>
+        <div id="runs" class="runs"><div class="muted small">No runs yet.</div></div>
+      </section>
+    </aside>
 
-    <!-- Main content -->
-    <section class="main">
-      <div class="card">
-        <div class="card-title">
-          <h3>Run Summary</h3>
-          <span id="qualityPill" class="pill warn" style="display:none;"></span>
+    <!-- ===== Main ===== -->
+    <main class="main">
+      <div class="hero">
+        <div>
+          <h1>Watch a neural network <em>learn the physics</em>.</h1>
+          <p>PhysForge fits a small neural network to a field u(x,&nbsp;t), differentiates the network exactly, and uses sparse regression to pick the few terms of a PDE that explain how u changes in time.</p>
         </div>
-        <div id="summary" class="statusline">Select a job to view results.</div>
+        <div id="runTitle" class="run-title"></div>
       </div>
-      <div class="card">
-        <div class="card-title">
-          <h3>Discovered PDE</h3>
-          <div class="row" style="gap:8px;">
-            <button class="btn" id="copyEqBtn" type="button" disabled>Copy</button>
-          </div>
+
+      <section class="panel">
+        <div class="stepper" id="stepper">
+          <div class="step" data-step="0"><div class="num">1</div><div class="lbl">Data</div><div class="hint">u(x, t) samples</div></div>
+          <div class="step" data-step="1"><div class="num">2</div><div class="lbl">Fit network</div><div class="hint">Adam → L-BFGS</div></div>
+          <div class="step" data-step="2"><div class="num">3</div><div class="lbl">Differentiate</div><div class="hint">autograd u_t, u_x, u_xx…</div></div>
+          <div class="step" data-step="3"><div class="num">4</div><div class="lbl">Select terms</div><div class="hint">cross-validated STLSQ</div></div>
+          <div class="step" data-step="4"><div class="num">5</div><div class="lbl">Equation</div><div class="hint">bootstrap stability</div></div>
         </div>
-        <div id="equation" class="equation">(no job selected)</div>
-        <div style="height:10px"></div>
-        <div id="metrics" class="metrics"></div>
-      </div>
-      <div class="grid2">
-        <div class="card">
-          <div class="card-title">
-            <h3>Term Coefficients & Stability</h3>
-            <div class="statusline">Sorted by |coefficient|</div>
-          </div>
-          <div id="coeffsWrap" class="subtle">No data.</div>
-        </div>
-        <div class="card">
-          <div class="card-title">
-            <h3>Visualization</h3>
-            <div class="statusline">Model/data diagnostic plot</div>
-          </div>
-          <img id="vizImg" class="viz" alt="Visualization" style="display:none;" />
-          <div id="vizFallback" class="subtle">No visualization available.</div>
-        </div>
-      </div>
-    </section>
-    <!-- Console / logs -->
-    <section class="console">
-      <div class="console-head">
-        <h2>Progress & Logs</h2>
-        <div class="row" style="gap:8px;">
-          <button class="btn" id="clearLogsBtn" type="button">Clear</button>
-        </div>
-      </div>
-      <div id="progressText" class="subtle">No active job monitoring.</div>
-      <div class="progresswrap">
         <div class="bar"><div id="progressBar"></div></div>
+        <div id="stageMsg">Pick a sample or upload a CSV to start a run.</div>
+      </section>
+
+      <div class="row2">
+        <section class="panel">
+          <div class="panel-head">
+            <h2>The network</h2>
+            <span class="sub" id="netSub">2 → 64 → 64 → 64 → 1 · tanh · 8,577 parameters</span>
+          </div>
+          <div class="netwrap" id="netWrap">
+            <canvas id="netEdges"></canvas>
+            <canvas id="netLive"></canvas>
+          </div>
+          <div class="legend">
+            <span><i style="background:var(--pos)"></i>positive weight</span>
+            <span><i style="background:var(--neg)"></i>negative weight</span>
+            <span><i class="sw"></i> neuron activation −1 … +1</span>
+            <span class="probe" id="probeText">hover a field below to probe the network</span>
+          </div>
+        </section>
+
+        <section class="panel lossbox">
+          <div class="panel-head" style="margin-bottom:0">
+            <h2>Training loss</h2>
+            <span class="sub">standardised MSE · log scale</span>
+          </div>
+          <div class="losswrap"><canvas id="lossCanvas"></canvas></div>
+          <div class="stats">
+            <div class="stat"><div class="k">Step</div><div class="v" id="statStep">—</div></div>
+            <div class="stat"><div class="k">Optimiser</div><div class="v" id="statPhase">—</div></div>
+            <div class="stat"><div class="k">Train loss</div><div class="v" id="statTrain">—</div></div>
+            <div class="stat"><div class="k">Held-out loss</div><div class="v" id="statVal">—</div></div>
+          </div>
+        </section>
       </div>
-      <div style="height:10px"></div>
-      <div id="logbox" class="logbox">
-        <div class="subtle">Logs will appear here when a job runs.</div>
-      </div>
-    </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <h2>Data vs. network</h2>
+          <span class="sub">x → horizontal · t ↑ vertical</span>
+        </div>
+        <div class="fields">
+          <div class="field">
+            <h3><b>Measured u(x, t)</b><span id="dataInfo"></span></h3>
+            <div class="fieldcanvas" id="fcData"><canvas></canvas><div class="empty">No data yet</div></div>
+            <div class="scale"><span id="scaleLo">—</span><canvas id="scaleSeq"></canvas><span id="scaleHi">—</span></div>
+          </div>
+          <div class="field">
+            <h3><b>Network û(x, t)</b><span class="muted">same colour scale</span></h3>
+            <div class="fieldcanvas" id="fcNet"><canvas></canvas><div class="empty">Waiting for weights</div></div>
+            <div class="scale"><span>live while training</span></div>
+          </div>
+          <div class="field">
+            <h3>
+              <b id="thirdTitle">Residual u − û</b>
+              <span class="seg" id="thirdSeg">
+                <button data-v="resid" class="on">u−û</button>
+                <button data-v="ut">u_t</button>
+                <button data-v="ux">u_x</button>
+                <button data-v="uxx">u_xx</button>
+                <button data-v="uxxx">u_xxx</button>
+              </span>
+            </h3>
+            <div class="fieldcanvas" id="fcThird"><canvas></canvas><div class="empty">Waiting for weights</div></div>
+            <div class="scale"><span id="scale3Lo">—</span><canvas id="scaleDiv"></canvas><span id="scale3Hi">—</span></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <h2>Discovered equation</h2>
+          <span id="qualityPill"></span>
+        </div>
+        <div class="eqbox">
+          <div id="equation" class="eq"><span class="eq-placeholder">The equation appears here when the run finishes.</span></div>
+          <div id="truth" class="truth"></div>
+          <div class="eqmeta" id="eqActions"></div>
+        </div>
+        <p class="eyebrow" style="margin-top:18px">Candidate library · bar = how often each term was kept across 10 bootstrap resamples</p>
+        <div class="library" id="library"></div>
+        <div class="metrics" id="metrics"></div>
+        <div class="caveat">
+          <b>How far to trust this.</b> On the bundled synthetic benchmarks (dense regular grids, Gaussian noise, 3 seeds) the exact term set is recovered for heat, Burgers and KdV up to 5% noise; at 10% noise Burgers and KdV pick up a spurious term and the highest-derivative coefficient is biased toward zero. Sparse, irregular or experimental data has not been validated. R² measures how well the chosen terms explain the network's u<sub>t</sub>, not whether the equation is the true one. See the <a href="https://github.com/adamfbentley/PhysForge#benchmark" target="_blank" rel="noopener">benchmark table</a>.
+        </div>
+      </section>
+
+      <section class="panel">
+        <details class="log">
+          <summary>Run log</summary>
+          <div id="logbox" class="logbox"></div>
+        </details>
+      </section>
+      <footer>PhysForge · neural surrogate + sparse regression · MIT licence</footer>
+    </main>
   </div>
 
 <script>
-// Encapsulate logic in an IIFE to avoid polluting global scope
-(function() {
-  const el = (id) => document.getElementById(id);
-  // DOM elements
-  const uploadZone = el('uploadZone');
-  const browseBtn = el('browseBtn');
-  const fileInput = el('fileInput');
-  const uploadStatus = el('uploadStatus');
-  const jobsList = el('jobsList');
-  const summary = el('summary');
-  const equation = el('equation');
-  const metricsDiv = el('metrics');
-  const coeffsWrap = el('coeffsWrap');
-  const vizImg = el('vizImg');
-  const vizFallback = el('vizFallback');
-  const qualityPill = el('qualityPill');
-  const copyEqBtn = el('copyEqBtn');
-  const clearLogsBtn = el('clearLogsBtn');
-  const logbox = el('logbox');
-  const progressText = el('progressText');
-  const progressBar = el('progressBar');
+(function () {
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+  const DPR = Math.min(window.devicePixelRatio || 1, 2);
+  const SIZES_DEFAULT = [2, 64, 64, 64, 1];
+  const TERMS = ['u', 'u_x', 'u_xx', 'u_xxx', 'u*u_x', 'u²'];
 
-  // State
-  let currentJobId = null;
-  let refreshInterval = null;
-  let progressInterval = null;
-  let lastLogMessage = '';
-  let logLines = [];
+  const state = {
+    samples: [],
+    jobId: null,
+    job: null,
+    losses: [],
+    phase: null,
+    stage: null,
+    net: null,           // parsed network (flat typed arrays)
+    netVersion: -1,
+    data: null,          // dataset for plotting
+    fields: null,        // cached network evaluations on the plot grid
+    third: 'resid',
+    probe: null,         // {x, t}
+    acts: null,          // activations at the probe
+    pollTimer: null,
+    logLines: [],
+    lastMsg: '',
+  };
 
-  // Utility functions
-  function escapeHtml(s) {
-    return String(s).replace(/[&<>"']/g, (c) => ({
-      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
-    })[c]);
+  // ------------------------------------------------------------------ utils
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
   }
-  function fmtNum(x, digits = 6) {
-    if (x === null || x === undefined || Number.isNaN(x)) return '—';
-    return Number(x).toFixed(digits);
+  function fmt(x, d = 4) {
+    if (x === null || x === undefined || !isFinite(x)) return '—';
+    const a = Math.abs(x);
+    if (a !== 0 && (a < 1e-3 || a >= 1e4)) return x.toExponential(2);
+    return Number(x.toPrecision(d)).toString();
   }
-  function fmtSci(x) {
-    if (x === null || x === undefined || Number.isNaN(x)) return '—';
-    return Number(x).toExponential(2);
-  }
-  function metricBox(label, value, color) {
-    const d = document.createElement('div');
-    d.className = 'metric';
-    d.innerHTML = `<div class="k">${label}</div><div class="v"${color ? ` style=\"color:${color}\"` : ''}>${value}</div>`;
-    return d;
-  }
-  function log(level, msg) {
+  function log(msg, level = '') {
     const t = new Date().toLocaleTimeString();
-    const lvlClass = level === 'ok' ? 'lvl-ok' : level === 'warn' ? 'lvl-warn' : level === 'err' ? 'lvl-err' : 'lvl-info';
-    const line = `<div class="logline"><span class="t">[${t}]</span> <span class="${lvlClass}">${escapeHtml(msg)}</span></div>`;
-    logLines.push(line);
-    if (logLines.length > 200) logLines.shift();
-    logbox.innerHTML = logLines.join('');
-    logbox.scrollTop = logbox.scrollHeight;
+    state.logLines.push(`<div><span class="t">${t}</span> ${level ? `<span style="color:var(--${level})">` : '<span>'}${esc(msg)}</span></div>`);
+    if (state.logLines.length > 300) state.logLines.shift();
+    const box = $('logbox');
+    box.innerHTML = state.logLines.join('');
+    box.scrollTop = box.scrollHeight;
   }
-  function clearLogs() {
-    logLines = [];
-    logbox.innerHTML = `<div class="subtle">Logs cleared.</div>`;
-    lastLogMessage = '';
-  }
-  clearLogsBtn.addEventListener('click', clearLogs);
-
-  function pillForQuality(quality, derivativeStable) {
-    // Determine color and label for quality; degrade if derivative unstable
-    let cls = 'warn';
-    let label = (quality || 'unknown').toUpperCase();
-    if (quality === 'excellent' || quality === 'good') cls = 'good';
-    if (quality === 'poor') cls = 'bad';
-    // Additional caution if derivative unstable
-    if (derivativeStable === false) {
-      cls = 'bad';
-      label = 'UNSTABLE';
+  async function getJSON(url, opts) {
+    const res = await fetch(url, opts);
+    let body = null;
+    try { body = await res.json(); } catch (e) { body = null; }
+    if (!res.ok) {
+      const err = new Error((body && body.detail) || `HTTP ${res.status}`);
+      err.status = res.status;
+      throw err;
     }
-    return { label, cls };
+    return body;
+  }
+  function sizeCanvas(canvas) {
+    const r = canvas.getBoundingClientRect();
+    const w = Math.max(1, Math.round(r.width * DPR)), h = Math.max(1, Math.round(r.height * DPR));
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+    return { w, h, cw: r.width, ch: r.height };
   }
 
-  // Update server status
-  function setServerStatus(ok) {
-    const s = el('serverStatus');
-    s.textContent = ok ? 'API: online' : 'API: offline';
-    s.style.color = ok ? 'var(--good)' : 'var(--bad)';
+  // -------------------------------------------------------------- colours
+  // Sequential (inferno-like) for fields, diverging for signed quantities.
+  const SEQ = [[0, 0, 4], [40, 11, 84], [101, 21, 110], [159, 42, 99], [212, 72, 66], [245, 125, 21], [250, 193, 39], [252, 255, 164]];
+  const DIV = [[255, 138, 76], [180, 70, 40], [22, 27, 42], [24, 110, 140], [56, 217, 245]];
+  function ramp(stops, f) {
+    f = Math.max(0, Math.min(1, f)) * (stops.length - 1);
+    const i = Math.min(stops.length - 2, Math.floor(f)), r = f - i;
+    const a = stops[i], b = stops[i + 1];
+    return [a[0] + (b[0] - a[0]) * r, a[1] + (b[1] - a[1]) * r, a[2] + (b[2] - a[2]) * r];
   }
-  function nowString() {
-    try { return new Date().toLocaleString(); } catch { return ''; }
+  const LUT_SEQ = Array.from({ length: 256 }, (_, i) => ramp(SEQ, i / 255));
+  const LUT_DIV = Array.from({ length: 256 }, (_, i) => ramp(DIV, i / 255));
+  function rgb(c, a = 1) { return `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`; }
+  function paintScale(canvas, lut) {
+    const { w, h } = sizeCanvas(canvas);
+    const ctx = canvas.getContext('2d');
+    for (let i = 0; i < w; i++) { ctx.fillStyle = rgb(lut[Math.round((i / (w - 1)) * 255)]); ctx.fillRect(i, 0, 1, h); }
   }
 
-  // Upload handlers
-  browseBtn.addEventListener('click', (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    fileInput.value = '';
-    fileInput.click();
-  });
-  uploadZone.addEventListener('click', (e) => {
-    // ignore interactive children
-    if (e.target.closest('button, a, input, label')) return;
-    fileInput.value = '';
-    fileInput.click();
-  });
-  uploadZone.addEventListener('dragover', (e) => {
-    e.preventDefault();
-    uploadZone.classList.add('dragover');
-  });
-  uploadZone.addEventListener('dragleave', () => {
-    uploadZone.classList.remove('dragover');
-  });
-  uploadZone.addEventListener('drop', (e) => {
-    e.preventDefault();
-    uploadZone.classList.remove('dragover');
-    if (e.dataTransfer.files && e.dataTransfer.files.length) handleFileUpload(e.dataTransfer.files[0]);
-  });
-  fileInput.addEventListener('change', (e) => {
-    if (e.target.files && e.target.files.length) handleFileUpload(e.target.files[0]);
-  });
+  // ------------------------------------------------- network evaluation
+  // The server sends a framework-neutral weight snapshot; everything here
+  // (forward pass, activations, derivatives) is computed in the browser.
+  function parseNet(snap) {
+    const layers = snap.layers.map((L) => {
+      const out = L.W.length, inp = L.W[0].length;
+      const W = new Float64Array(out * inp);
+      for (let i = 0; i < out; i++) for (let j = 0; j < inp; j++) W[i * inp + j] = L.W[i][j];
+      return { W, b: Float64Array.from(L.b), out, inp };
+    });
+    let maxW = 0;
+    for (const L of layers) for (let k = 0; k < L.W.length; k++) maxW = Math.max(maxW, Math.abs(L.W[k]));
+    return { snap, layers, sizes: snap.sizes, maxW, c: snap.in_center, hr: snap.in_half_range, mean: snap.out_mean, std: snap.out_std };
+  }
 
-  async function handleFileUpload(file) {
-    if (!file || !file.name || !file.name.toLowerCase().endsWith('.csv')) {
-      uploadStatus.innerHTML = `<span style="color:var(--bad); font-weight:800;">Invalid file.</span> Please upload a CSV.`;
+  // Activations of every layer at one point (inputs normalised, output in data units).
+  function activations(net, x, t) {
+    let h = Float64Array.from([(x - net.c[0]) / net.hr[0], (t - net.c[1]) / net.hr[1]]);
+    const acts = [h];
+    net.layers.forEach((L, li) => {
+      const z = new Float64Array(L.out);
+      for (let i = 0; i < L.out; i++) {
+        let s = L.b[i];
+        const row = i * L.inp;
+        for (let j = 0; j < L.inp; j++) s += L.W[row + j] * h[j];
+        z[i] = li < net.layers.length - 1 ? Math.tanh(z[i] = s) : s;
+      }
+      h = z;
+      acts.push(h);
+    });
+    const u = h[0] * net.std + net.mean;
+    return { acts, u };
+  }
+
+  // Forward-mode (Taylor) evaluation of u and its derivatives on many points.
+  // derivs=false gives u only. Returns Float32Arrays.
+  function evalMany(net, xs, ts, derivs) {
+    const n = xs.length;
+    const U = new Float32Array(n);
+    const D = derivs ? { ut: new Float32Array(n), ux: new Float32Array(n), uxx: new Float32Array(n), uxxx: new Float32Array(n) } : null;
+    const nl = net.layers.length;
+    const maxw = Math.max(...net.sizes);
+    let a = new Float64Array(maxw), ax = new Float64Array(maxw), axx = new Float64Array(maxw), axxx = new Float64Array(maxw), at = new Float64Array(maxw);
+    let b = new Float64Array(maxw), bx = new Float64Array(maxw), bxx = new Float64Array(maxw), bxxx = new Float64Array(maxw), bt = new Float64Array(maxw);
+    const ix = 1 / net.hr[0], it = 1 / net.hr[1];
+    for (let p = 0; p < n; p++) {
+      a[0] = (xs[p] - net.c[0]) * ix; a[1] = (ts[p] - net.c[1]) * it;
+      if (derivs) { ax[0] = ix; ax[1] = 0; at[0] = 0; at[1] = it; axx[0] = axx[1] = axxx[0] = axxx[1] = 0; }
+      for (let li = 0; li < nl; li++) {
+        const L = net.layers[li], W = L.W, inp = L.inp, last = li === nl - 1;
+        for (let i = 0; i < L.out; i++) {
+          const row = i * inp;
+          let z = L.b[i];
+          if (!derivs) {
+            for (let j = 0; j < inp; j++) z += W[row + j] * a[j];
+            b[i] = last ? z : Math.tanh(z);
+            continue;
+          }
+          let zx = 0, zxx = 0, zxxx = 0, zt = 0;
+          for (let j = 0; j < inp; j++) {
+            const w = W[row + j];
+            z += w * a[j]; zx += w * ax[j]; zxx += w * axx[j]; zxxx += w * axxx[j]; zt += w * at[j];
+          }
+          if (last) { b[i] = z; bx[i] = zx; bxx[i] = zxx; bxxx[i] = zxxx; bt[i] = zt; continue; }
+          const s = Math.tanh(z), g1 = 1 - s * s, g2 = -2 * s * g1, g3 = -2 * g1 * g1 + 4 * s * s * g1;
+          b[i] = s;
+          bx[i] = g1 * zx;
+          bxx[i] = g2 * zx * zx + g1 * zxx;
+          bxxx[i] = g3 * zx * zx * zx + 3 * g2 * zx * zxx + g1 * zxxx;
+          bt[i] = g1 * zt;
+        }
+        let tmp;
+        tmp = a; a = b; b = tmp;
+        if (derivs) { tmp = ax; ax = bx; bx = tmp; tmp = axx; axx = bxx; bxx = tmp; tmp = axxx; axxx = bxxx; bxxx = tmp; tmp = at; at = bt; bt = tmp; }
+      }
+      U[p] = a[0] * net.std + net.mean;
+      if (derivs) { D.ux[p] = ax[0] * net.std; D.uxx[p] = axx[0] * net.std; D.uxxx[p] = axxx[0] * net.std; D.ut[p] = at[0] * net.std; }
+    }
+    return { U, D };
+  }
+
+  // ------------------------------------------------------ network drawing
+  const netEdges = $('netEdges'), netLive = $('netLive');
+  let layout = null;
+  let particles = [];
+
+  function computeLayout() {
+    const { w, h } = sizeCanvas(netEdges);
+    sizeCanvas(netLive);
+    const sizes = state.net ? state.net.sizes : SIZES_DEFAULT;
+    const padX = 54 * DPR, padTop = 34 * DPR, padBot = 14 * DPR;
+    const cols = sizes.length;
+    const xs = sizes.map((_, i) => padX + (i * (w - 2 * padX)) / (cols - 1));
+    const nodes = sizes.map((n, li) => {
+      const span = h - padTop - padBot;
+      const gap = n > 1 ? Math.min(span / (n - 1), n <= 2 ? 90 * DPR : span) : 0;
+      const total = gap * (n - 1);
+      const y0 = padTop + (span - total) / 2;
+      return Array.from({ length: n }, (_, i) => ({ x: xs[li], y: y0 + i * gap }));
+    });
+    const r = Math.max(2.2 * DPR, Math.min(5 * DPR, (h - padTop - padBot) / 64 / 2.6));
+    layout = { w, h, sizes, nodes, r };
+  }
+
+  function drawEdges() {
+    if (!layout) computeLayout();
+    const ctx = netEdges.getContext('2d');
+    const { w, h, nodes, sizes } = layout;
+    ctx.clearRect(0, 0, w, h);
+    ctx.lineWidth = 1 * DPR;
+    const net = state.net;
+    // Hidden-to-hidden layers have 4,096 edges each: draw only the strongest
+    // ones, so the picture stays readable at initialisation (when all weights
+    // are similar) as well as after training (when a few dominate).
+    const DENSE_KEEP = 420;
+    for (let li = 0; li < sizes.length - 1; li++) {
+      const A = nodes[li], B = nodes[li + 1];
+      const dense = A.length > 2 && B.length > 2;
+      if (!net) {
+        ctx.strokeStyle = `rgba(139,149,173,${dense ? 0.03 : 0.12})`;
+        ctx.beginPath();
+        for (let i = 0; i < B.length; i += dense ? 3 : 1) for (let j = 0; j < A.length; j += dense ? 3 : 1) { ctx.moveTo(A[j].x, A[j].y); ctx.lineTo(B[i].x, B[i].y); }
+        ctx.stroke();
+        continue;
+      }
+      const W = net.layers[li].W;
+      const edges = [];
+      for (let i = 0; i < B.length; i++) for (let j = 0; j < A.length; j++) edges.push([Math.abs(W[i * A.length + j]), W[i * A.length + j] >= 0, i, j]);
+      edges.sort((p, q) => p[0] - q[0]);              // weakest first, strongest on top
+      const kept = dense ? edges.slice(-DENSE_KEEP) : edges;
+      const maxW = kept.length ? kept[kept.length - 1][0] || 1e-9 : 1e-9;
+      for (const [m, pos, i, j] of kept) {
+        const f = m / maxW;
+        const alpha = dense ? 0.04 + 0.5 * f * f * f : 0.12 + 0.75 * f;
+        ctx.strokeStyle = `rgba(${pos ? '56,217,245' : '255,138,76'},${alpha})`;
+        ctx.lineWidth = (dense ? 0.6 + 0.9 * f * f : 1 + 1.2 * f) * DPR;
+        ctx.beginPath();
+        ctx.moveTo(A[j].x, A[j].y);
+        ctx.lineTo(B[i].x, B[i].y);
+        ctx.stroke();
+      }
+    }
+    // Layer captions
+    ctx.fillStyle = 'rgba(139,149,173,0.9)';
+    ctx.font = `${600} ${11 * DPR}px Inter, sans-serif`;
+    ctx.textAlign = 'center';
+    const narrow = w / DPR < 620;
+    const caps = sizes.map((n, li) => li === 0 ? (narrow ? 'in' : 'input') : li === sizes.length - 1 ? (narrow ? 'out' : 'output') : narrow ? `h${li} · ${n}` : `hidden ${li} · ${n} tanh`);
+    caps.forEach((c, li) => ctx.fillText(c, nodes[li][0].x, 16 * DPR));
+  }
+
+  function chooseParticles() {
+    particles = [];
+    const net = state.net;
+    if (!net || !layout) return;
+    const acts = state.acts || activations(net, ...defaultProbe()).acts;
+    // Strongest signal paths: |w_ij * a_j| per layer
+    for (let li = 0; li < net.layers.length; li++) {
+      const L = net.layers[li], a = acts[li];
+      const flows = [];
+      for (let i = 0; i < L.out; i++) for (let j = 0; j < L.inp; j++) {
+        const f = L.W[i * L.inp + j] * a[j];
+        flows.push([Math.abs(f), f, i, j]);
+      }
+      flows.sort((p, q) => q[0] - p[0]);
+      const k = L.out === 1 ? 16 : L.inp <= 2 ? 24 : 36;
+      const top = flows.slice(0, k);
+      const fmax = top.length ? top[0][0] || 1 : 1;
+      top.forEach(([m, f, i, j]) => particles.push({ li, i, j, pos: f >= 0, s: m / fmax, phase: Math.random() }));
+    }
+  }
+
+  function defaultProbe() {
+    if (state.data) {
+      const d = state.data;
+      return [(d.xmin + d.xmax) / 2, (d.tmin + d.tmax) / 2];
+    }
+    if (state.net) return [state.net.c[0], state.net.c[1]];
+    return [0, 0];
+  }
+
+  function updateProbe(x, t) {
+    if (!state.net) return;
+    state.probe = { x, t };
+    const r = activations(state.net, x, t);
+    state.acts = r.acts;
+    let measured = null;
+    const d = state.data;
+    if (d && d.grid) {
+      const j = nearest(d.x, x), i = nearest(d.t, t);
+      measured = d.u[i][j];
+    }
+    $('probeText').innerHTML = `x=<b>${fmt(x, 3)}</b> t=<b>${fmt(t, 3)}</b> · û=<b>${fmt(r.u, 4)}</b>${measured !== null ? ` · u=<b>${fmt(measured, 4)}</b>` : ''}`;
+    chooseParticles();
+    drawFields(false);
+  }
+  function nearest(arr, v) {
+    let lo = 0, hi = arr.length - 1;
+    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (arr[m] < v) lo = m; else hi = m; }
+    return Math.abs(arr[lo] - v) <= Math.abs(arr[hi] - v) ? lo : hi;
+  }
+
+  function drawLive(now) {
+    const ctx = netLive.getContext('2d');
+    if (!layout) { requestAnimationFrame(drawLive); return; }
+    const { w, h, nodes, sizes, r } = layout;
+    ctx.clearRect(0, 0, w, h);
+    const tsec = now / 1000;
+    // Particles flowing left → right, one layer after another
+    if (state.net && particles.length) {
+      const nl = sizes.length - 1;
+      for (const p of particles) {
+        const cyc = (tsec * 0.45 + p.phase * 0.25) % 1;   // whole sweep
+        const local = cyc * nl - p.li;                    // progress within this layer
+        if (local < 0 || local > 1) continue;
+        const A = nodes[p.li][p.j], B = nodes[p.li + 1][p.i];
+        const x = A.x + (B.x - A.x) * local, y = A.y + (B.y - A.y) * local;
+        const col = p.pos ? '56,217,245' : '255,138,76';
+        const rad = (1.2 + 2.2 * p.s) * DPR;
+        const g = ctx.createRadialGradient(x, y, 0, x, y, rad * 4);
+        g.addColorStop(0, `rgba(${col},${0.9 * p.s + 0.1})`);
+        g.addColorStop(1, `rgba(${col},0)`);
+        ctx.fillStyle = g;
+        ctx.beginPath(); ctx.arc(x, y, rad * 4, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+    // Neurons
+    const acts = state.net ? (state.acts || null) : null;
+    for (let li = 0; li < sizes.length; li++) {
+      const isIO = li === 0 || li === sizes.length - 1;
+      for (let i = 0; i < nodes[li].length; i++) {
+        const nd = nodes[li][i];
+        let a = 0;
+        if (acts) a = li === sizes.length - 1 ? Math.tanh(acts[li][i]) : Math.max(-1, Math.min(1, acts[li][i]));
+        const c = LUT_DIV[Math.round((a + 1) * 127.5)];
+        const rad = isIO ? r * 2.4 : r;
+        if (acts && Math.abs(a) > 0.35) {
+          ctx.fillStyle = rgb(c, 0.25 * Math.abs(a));
+          ctx.beginPath(); ctx.arc(nd.x, nd.y, rad * 2.4, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.fillStyle = acts ? rgb(c) : '#151b2c';
+        ctx.strokeStyle = acts ? 'rgba(255,255,255,0.25)' : 'rgba(139,149,173,0.35)';
+        ctx.lineWidth = 1 * DPR;
+        ctx.beginPath(); ctx.arc(nd.x, nd.y, rad, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      }
+    }
+    // IO labels
+    ctx.font = `${700} ${13 * DPR}px "JetBrains Mono", monospace`;
+    ctx.fillStyle = '#e8ecf6';
+    ctx.textAlign = 'right';
+    ['x', 't'].forEach((lbl, i) => nodes[0][i] && ctx.fillText(lbl, nodes[0][i].x - r * 3.4, nodes[0][i].y + 4 * DPR));
+    ctx.textAlign = 'left';
+    const out = nodes[sizes.length - 1][0];
+    ctx.fillText('û', out.x + r * 3.4, out.y + 4 * DPR);
+    requestAnimationFrame(drawLive);
+  }
+
+  // ----------------------------------------------------------- loss chart
+  function drawLoss() {
+    const canvas = $('lossCanvas');
+    const { w, h } = sizeCanvas(canvas);
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, w, h);
+    const L = state.losses;
+    const padL = 46 * DPR, padR = 22 * DPR, padT = 10 * DPR, padB = 24 * DPR;
+    const pw = w - padL - padR, ph = h - padT - padB;
+    ctx.font = `${10.5 * DPR}px "JetBrains Mono", monospace`;
+    if (!L.length) {
+      ctx.fillStyle = '#5b6580'; ctx.textAlign = 'center';
+      ctx.fillText('loss curve appears when training starts', w / 2, h / 2);
       return;
     }
-    uploadStatus.textContent = `Uploading ${file.name}…`;
-    log('info', `Upload started: ${file.name}`);
-    const formData = new FormData();
-    formData.append('file', file);
-    try {
-      const res = await fetch('/api/upload', { method: 'POST', body: formData });
-      const data = await res.json();
-      if (!res.ok) {
-        uploadStatus.innerHTML = `<span style="color:var(--bad); font-weight:800;">Upload failed.</span> ${escapeHtml(data.detail || 'Unknown error')}`;
-        log('err', `Upload failed: ${data.detail || 'unknown error'}`);
-        return;
+    const steps = L.map((p) => p[0]);
+    const vals = [];
+    L.forEach((p) => { if (p[1] > 0) vals.push(p[1]); if (p[2] > 0) vals.push(p[2]); });
+    let lo = Math.floor(Math.log10(Math.min(...vals))), hi = Math.ceil(Math.log10(Math.max(...vals)));
+    if (hi - lo < 2) { lo -= 1; hi += 1; }
+    const xmax = Math.max(state.epochs || 0, Math.max(...steps), 1);
+    const X = (s) => padL + (s / xmax) * pw;
+    const Y = (v) => padT + (1 - (Math.log10(Math.max(v, 1e-30)) - lo) / (hi - lo)) * ph;
+    // L-BFGS shading
+    const firstLb = L.find((p) => p[3] === 'lbfgs');
+    if (firstLb) {
+      const x0 = X(firstLb[0] - 50);
+      ctx.fillStyle = 'rgba(167,139,250,0.08)';
+      ctx.fillRect(x0, padT, w - padR - x0, ph);
+      ctx.fillStyle = 'rgba(167,139,250,0.8)'; ctx.textAlign = 'left';
+      ctx.fillText('L-BFGS', Math.min(x0 + 4 * DPR, w - padR - 50 * DPR), padT + 12 * DPR);
+    }
+    // grid
+    ctx.strokeStyle = 'rgba(120,140,190,0.12)'; ctx.lineWidth = 1;
+    ctx.fillStyle = '#5b6580'; ctx.textAlign = 'right';
+    const stepDec = Math.max(1, Math.ceil((hi - lo) / 6));
+    for (let e = lo; e <= hi; e += stepDec) {
+      const y = Y(Math.pow(10, e));
+      ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(w - padR, y); ctx.stroke();
+      ctx.fillText(`1e${e}`, padL - 6 * DPR, y + 3.5 * DPR);
+    }
+    ctx.textAlign = 'center';
+    [0, 0.5, 1].forEach((f) => ctx.fillText(String(Math.round(f * xmax)), padL + f * pw, h - 7 * DPR));
+    // lines
+    function line(idx, color, dash) {
+      ctx.strokeStyle = color; ctx.lineWidth = 1.8 * DPR; ctx.setLineDash(dash || []);
+      ctx.beginPath();
+      let started = false;
+      for (const p of L) {
+        const v = p[idx];
+        if (!(v > 0)) continue;
+        const x = X(p[0]), y = Y(v);
+        if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
       }
-      uploadStatus.innerHTML = `<span style="color:var(--good); font-weight:800;">Upload complete.</span> Job: <span style="font-family:var(--mono);">${escapeHtml(data.job_id)}</span>`;
-      currentJobId = data.job_id;
-      await loadJobs();
-      startProgressMonitoring(data.job_id);
-      log('ok', `Job created: ${data.job_id}`);
-    } catch (e) {
-      uploadStatus.innerHTML = `<span style="color:var(--bad); font-weight:800;">Network error.</span> ${escapeHtml(e.message)}`;
-      log('err', `Network error during upload: ${e.message}`);
+      ctx.stroke(); ctx.setLineDash([]);
+    }
+    ctx.shadowColor = 'rgba(56,217,245,0.6)'; ctx.shadowBlur = 8 * DPR;
+    line(1, '#38d9f5');
+    ctx.shadowBlur = 0;
+    line(2, 'rgba(167,139,250,0.9)', [4 * DPR, 3 * DPR]);
+    // legend
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#38d9f5'; ctx.fillRect(padL + 40 * DPR, padT + 6 * DPR, 14 * DPR, 2 * DPR);
+    ctx.fillText('train', padL + 58 * DPR, padT + 10 * DPR);
+    ctx.fillStyle = '#a78bfa'; ctx.fillRect(padL + 104 * DPR, padT + 6 * DPR, 14 * DPR, 2 * DPR);
+    ctx.fillText('held-out', padL + 122 * DPR, padT + 10 * DPR);
+  }
+
+  // --------------------------------------------------------------- fields
+  function prepareData(d) {
+    const xs = d.x, ts = d.t;
+    const out = Object.assign({}, d);
+    out.xmin = Math.min(...xs); out.xmax = Math.max(...xs);
+    out.tmin = Math.min(...ts); out.tmax = Math.max(...ts);
+    let lo = Infinity, hi = -Infinity;
+    if (d.grid) d.u.forEach((row) => row.forEach((v) => { lo = Math.min(lo, v); hi = Math.max(hi, v); }));
+    else d.u.forEach((v) => { lo = Math.min(lo, v); hi = Math.max(hi, v); });
+    if (hi <= lo) hi = lo + 1;
+    out.ulo = lo; out.uhi = hi;
+    // Plot grid used for the network (the data grid itself when gridded)
+    if (d.grid) { out.gx = xs; out.gt = ts; }
+    else {
+      const n = 64;
+      out.gx = Array.from({ length: n }, (_, i) => out.xmin + (i / (n - 1)) * (out.xmax - out.xmin));
+      out.gt = Array.from({ length: n }, (_, i) => out.tmin + (i / (n - 1)) * (out.tmax - out.tmin));
+    }
+    return out;
+  }
+
+  function evalFields(withDerivs) {
+    const d = state.data, net = state.net;
+    if (!d || !net) return null;
+    const nx = d.gx.length, nt = d.gt.length;
+    // Derivatives cost ~5x a forward pass: evaluate them on a coarser grid
+    const stride = withDerivs ? Math.max(1, Math.ceil(Math.max(nx, nt) / 64)) : 1;
+    const gx = d.gx.filter((_, i) => i % stride === 0), gt = d.gt.filter((_, i) => i % stride === 0);
+    const X = new Float64Array(gx.length * gt.length), T = new Float64Array(gx.length * gt.length);
+    for (let i = 0; i < gt.length; i++) for (let j = 0; j < gx.length; j++) { X[i * gx.length + j] = gx[j]; T[i * gx.length + j] = gt[i]; }
+    const r = evalMany(net, X, T, withDerivs);
+    return { gx, gt, U: r.U, D: r.D };
+  }
+
+  function paintGrid(canvas, nx, nt, valueAt, lut, lo, hi) {
+    const off = document.createElement('canvas');
+    off.width = nx; off.height = nt;
+    const octx = off.getContext('2d');
+    const img = octx.createImageData(nx, nt);
+    const span = hi - lo || 1;
+    for (let i = 0; i < nt; i++) {
+      const row = nt - 1 - i;  // t increases upwards
+      for (let j = 0; j < nx; j++) {
+        const v = valueAt(i, j);
+        const c = lut[Math.max(0, Math.min(255, Math.round(((v - lo) / span) * 255)))];
+        const k = (row * nx + j) * 4;
+        img.data[k] = c[0]; img.data[k + 1] = c[1]; img.data[k + 2] = c[2]; img.data[k + 3] = 255;
+      }
+    }
+    octx.putImageData(img, 0, 0);
+    const { w, h } = sizeCanvas(canvas);
+    const ctx = canvas.getContext('2d');
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.clearRect(0, 0, w, h);
+    ctx.drawImage(off, 0, 0, w, h);
+  }
+
+  function paintPoints(canvas, d, values, lut, lo, hi) {
+    const { w, h } = sizeCanvas(canvas);
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#070a12'; ctx.fillRect(0, 0, w, h);
+    const span = hi - lo || 1;
+    for (let k = 0; k < d.x.length; k++) {
+      const px = ((d.x[k] - d.xmin) / (d.xmax - d.xmin || 1)) * w;
+      const py = (1 - (d.t[k] - d.tmin) / (d.tmax - d.tmin || 1)) * h;
+      ctx.fillStyle = rgb(lut[Math.max(0, Math.min(255, Math.round(((values[k] - lo) / span) * 255)))]);
+      ctx.fillRect(px - 2 * DPR, py - 2 * DPR, 4 * DPR, 4 * DPR);
     }
   }
 
-  // Load jobs list
-  async function loadJobs() {
-    try {
-      const res = await fetch('/api/jobs');
-      const jobs = await res.json();
-      if (!Array.isArray(jobs) || jobs.length === 0) {
-        jobsList.innerHTML = `<div class="subtle">No jobs yet.</div>`;
-        return;
-      }
-      jobsList.innerHTML = jobs.map(j => {
-        const created = j.created_at ? new Date(j.created_at).toLocaleString() : '';
-        return `<div class="job" data-id="${escapeHtml(j.id)}"><div class="row"><div><div style="font-weight:800;">${escapeHtml(j.dataset_name || j.id)}</div><div class="subtle">${escapeHtml(created)}</div></div><span class="badge ${escapeHtml(j.status || 'unknown')}">${escapeHtml(j.status || 'unknown')}</span></div></div>`;
-      }).join('');
-      Array.from(jobsList.querySelectorAll('.job')).forEach(node => {
-        node.addEventListener('click', () => viewJobDetails(node.getAttribute('data-id')));
-      });
-    } catch (e) {
-      jobsList.innerHTML = `<div class="subtle" style="color:var(--bad);">Failed to load jobs: ${escapeHtml(e.message)}</div>`;
-    }
+  function drawCrosshair(canvas) {
+    const d = state.data, p = state.probe;
+    if (!d || !p) return;
+    const ctx = canvas.getContext('2d');
+    const w = canvas.width, h = canvas.height;
+    const px = ((p.x - d.xmin) / (d.xmax - d.xmin || 1)) * w;
+    const py = (1 - (p.t - d.tmin) / (d.tmax - d.tmin || 1)) * h;
+    ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.lineWidth = 1 * DPR; ctx.setLineDash([3 * DPR, 3 * DPR]);
+    ctx.beginPath(); ctx.moveTo(px, 0); ctx.lineTo(px, h); ctx.moveTo(0, py); ctx.lineTo(w, py); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5 * DPR;
+    ctx.beginPath(); ctx.arc(px, py, 5 * DPR, 0, Math.PI * 2); ctx.stroke();
   }
 
-  // View details for selected job
-  async function viewJobDetails(jobId) {
-    currentJobId = jobId;
-    clearLogs();
-    log('info', `Selected job: ${jobId}`);
-    try {
-      const res = await fetch(`/api/jobs/${encodeURIComponent(jobId)}`);
-      const job = await res.json();
-      if (!res.ok) {
-        summary.textContent = `Failed to load job.`;
-        equation.textContent = '(error)';
-        return;
-      }
-      const created = job.created_at ? new Date(job.created_at).toLocaleString() : '—';
-      summary.textContent = `${job.dataset_name || job.id} • ${(job.status || 'unknown').toUpperCase()} • ${created}`;
-      // Reset panels
-      metricsDiv.innerHTML = '';
-      coeffsWrap.innerHTML = `<div class="subtle">No coefficients.</div>`;
-      vizImg.style.display = 'none';
-      vizFallback.style.display = 'block';
-      qualityPill.style.display = 'none';
-      copyEqBtn.disabled = true;
-      copyEqBtn.onclick = null;
-      // Completed job
-      if (job.status === 'completed' && job.result) {
-        const r2 = job.result.r_squared;
-        const mse = job.result.mse;
-        const coeffs = job.result.coefficients || {};
-        const nTerms = job.result.num_terms || Object.keys(coeffs).length;
-        const quality = job.result.quality || 'unknown';
-        const derivativeStable = job.result.derivative_stable;
-        const stabilityFreq = job.result.stability_freq || {};
-        const coeffStd = job.result.coeff_std || {};
-        // Determine pill
-        const pill = pillForQuality(quality, derivativeStable);
-        qualityPill.style.display = 'inline-flex';
-        qualityPill.className = `pill ${pill.cls}`;
-        qualityPill.textContent = pill.label;
-        // Build equation text
-        const eq = job.result.equation || '(no equation)';
-        // Determine candidate label if poor quality or unstable
-        let showCandidate = false;
-        if (derivativeStable === false || quality === 'poor' || (typeof r2 === 'number' && r2 < 0.85) || nTerms > 5) {
-          showCandidate = true;
-        }
-        if (showCandidate) {
-          equation.textContent = `CANDIDATE (UNSTABLE)\n${eq}\n\nRecommendation: inspect stability & residuals; consider more data or stronger regularization.`;
-        } else {
-          equation.textContent = eq;
-        }
-        copyEqBtn.disabled = false;
-        copyEqBtn.onclick = async () => {
-          try {
-            await navigator.clipboard.writeText(eq);
-            log('ok', 'Equation copied to clipboard.');
-          } catch (e) {
-            log('warn', 'Clipboard copy blocked by browser.');
-          }
-        };
-        // Metrics: R², MSE, Active terms, Epochs, Derivative check
-        metricsDiv.appendChild(metricBox('R²', fmtNum(r2, 6), (typeof r2 === 'number' && r2 > 0.95) ? 'var(--good)' : (typeof r2 === 'number' && r2 > 0.85) ? 'var(--accent)' : (typeof r2 === 'number' && r2 > 0.70) ? 'var(--warn)' : 'var(--bad)'));
-        metricsDiv.appendChild(metricBox('MSE', fmtSci(mse), ''));
-        metricsDiv.appendChild(metricBox('Active terms', String(nTerms), nTerms <= 3 ? 'var(--good)' : nTerms <= 5 ? 'var(--accent)' : 'var(--warn)'));
-        metricsDiv.appendChild(metricBox('Epochs', String(job.result.epochs ?? '—'), ''));
-        // Derivative check metric
-        let derivLabel = 'Unknown';
-        let derivColor = 'var(--muted)';
-        if (derivativeStable === true) { derivLabel = '✓ Stable'; derivColor = 'var(--good)'; }
-        else if (derivativeStable === false) { derivLabel = '⚠ Unstable'; derivColor = 'var(--bad)'; }
-        metricsDiv.appendChild(metricBox('Deriv. check', derivLabel, derivColor));
-        // Coefficient and stability tables
-        const entries = Object.entries(coeffs).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]));
-        let coeffTable = '';
-        if (entries.length) {
-          const rows = entries.map(([term, val], idx) => {
-            const mag = Math.abs(val);
-            return `<tr><td>${idx + 1}</td><td>${escapeHtml(term)}</td><td>${val >= 0 ? '+' : ''}${Number(val).toFixed(8)}</td><td>${mag.toExponential(2)}</td></tr>`;
-          }).join('');
-          coeffTable = `<table class="table"><thead><tr><th>#</th><th>Term</th><th>Coeff</th><th>|Coeff|</th></tr></thead><tbody>${rows}</tbody></table>`;
-        } else {
-          coeffTable = `<div class="subtle" style="color:var(--warn);">No significant terms discovered.</div>`;
-        }
-        // Stability table: show selection freq and std for each term
-        let stabilityTable = '';
-        const stabEntries = Object.keys(stabilityFreq);
-        if (stabEntries.length) {
-          // Sort by frequency descending
-          const sorted = stabEntries.sort((a, b) => (stabilityFreq[b] || 0) - (stabilityFreq[a] || 0));
-          const stabRows = sorted.map((term) => {
-            const freq = stabilityFreq[term];
-            const std = coeffStd[term];
-            const unstable = freq < 0.6;
-            return `<tr${unstable ? ' class="unstable"' : ''}><td>${escapeHtml(term)}</td><td>${(freq * 100).toFixed(1)}%</td><td>${std != null ? std.toExponential(2) : '—'}</td></tr>`;
-          }).join('');
-          stabilityTable = `<table class="table"><thead><tr><th>Term</th><th>Freq</th><th>StdDev</th></tr></thead><tbody>${stabRows}</tbody></table>`;
-        }
-        coeffsWrap.innerHTML = coeffTable + '<div style="height:10px"></div>' + stabilityTable;
-        // Visualization
-        vizImg.src = `/api/results/${encodeURIComponent(jobId)}/visualization`;
-        vizImg.onload = () => { vizFallback.style.display = 'none'; vizImg.style.display = 'block'; };
-        vizImg.onerror = () => { vizImg.style.display = 'none'; vizFallback.style.display = 'block'; };
-        // Start progress monitoring to show last logs
-        startProgressMonitoring(jobId, true);
-      } else if (job.status === 'failed') {
-        qualityPill.style.display = 'inline-flex';
-        qualityPill.className = 'pill bad';
-        qualityPill.textContent = 'FAILED';
-        equation.textContent = `Job failed.\n\n${job.error || '(no error info)'}`;
-        log('err', `Job failed: ${job.error || 'unknown error'}`);
-        startProgressMonitoring(jobId, true);
+  function setEmpty(id, text) {
+    const box = $(id), e = box.querySelector('.empty');
+    e.style.display = text ? 'grid' : 'none';
+    if (text) e.textContent = text;
+  }
+
+  function addAxes(id) {
+    const box = $(id), d = state.data;
+    box.querySelectorAll('.axis').forEach((n) => n.remove());
+    if (!d) return;
+    const mk = (txt, css) => { const s = document.createElement('span'); s.className = 'axis'; s.textContent = txt; Object.assign(s.style, css); box.appendChild(s); };
+    mk(`x ${fmt(d.xmin, 3)} … ${fmt(d.xmax, 3)}`, { left: '6px', bottom: '4px' });
+    mk(`t ${fmt(d.tmin, 3)} … ${fmt(d.tmax, 3)}`, { left: '6px', top: '4px' });
+  }
+
+  const THIRD_TITLES = { resid: 'Residual u − û', ut: 'Network ∂u/∂t', ux: 'Network ∂u/∂x', uxx: 'Network ∂²u/∂x²', uxxx: 'Network ∂³u/∂x³' };
+
+  // recompute=true re-evaluates the network (new weights / view); false only redraws overlays
+  function drawFields(recompute) {
+    const d = state.data;
+    const dataCanvas = $('fcData').querySelector('canvas');
+    const netCanvas = $('fcNet').querySelector('canvas');
+    const thirdCanvas = $('fcThird').querySelector('canvas');
+    if (!d) { setEmpty('fcData', state.jobId ? 'Dataset not available on the server' : 'No data yet'); return; }
+    setEmpty('fcData', null);
+    $('scaleLo').textContent = fmt(d.ulo, 3); $('scaleHi').textContent = fmt(d.uhi, 3);
+    if (d.grid) paintGrid(dataCanvas, d.x.length, d.t.length, (i, j) => d.u[i][j], LUT_SEQ, d.ulo, d.uhi);
+    else paintPoints(dataCanvas, d, d.u, LUT_SEQ, d.ulo, d.uhi);
+    drawCrosshair(dataCanvas);
+
+    if (!state.net) { setEmpty('fcNet', 'Waiting for weights'); setEmpty('fcThird', 'Waiting for weights'); return; }
+    const needDerivs = state.third !== 'resid';
+    if (recompute || !state.fields || (needDerivs && !state.fields.D) || (!needDerivs && state.fields.D && state.fields.gx.length !== d.gx.length)) {
+      state.fields = evalFields(needDerivs);
+    }
+    const F = state.fields;
+    setEmpty('fcNet', null); setEmpty('fcThird', null);
+    const nx = F.gx.length, nt = F.gt.length;
+    paintGrid(netCanvas, nx, nt, (i, j) => F.U[i * nx + j], LUT_SEQ, d.ulo, d.uhi);
+    drawCrosshair(netCanvas);
+
+    let values, lo, hi;
+    if (state.third === 'resid') {
+      if (d.grid && F.gx.length === d.x.length) {
+        values = new Float32Array(nx * nt);
+        for (let i = 0; i < nt; i++) for (let j = 0; j < nx; j++) values[i * nx + j] = d.u[i][j] - F.U[i * nx + j];
       } else {
-        qualityPill.style.display = 'inline-flex';
-        qualityPill.className = 'pill warn';
-        qualityPill.textContent = (job.status || 'unknown').toUpperCase();
-        equation.textContent = `(job ${job.status})`;
-        startProgressMonitoring(jobId);
+        values = null;
       }
-    } catch (e) {
-      summary.textContent = 'Error loading job.';
-      equation.textContent = '(error)';
-      log('err', `Failed to load job: ${e.message}`);
+    } else {
+      values = F.D[state.third];
     }
+    if (values) {
+      // Symmetric scale around zero (98th percentile so edges don't dominate)
+      const absd = Array.from(values, Math.abs).sort((a, b) => a - b);
+      const m = absd[Math.floor(absd.length * 0.98)] || 1e-12;
+      lo = -m; hi = m;
+      paintGrid(thirdCanvas, nx, nt, (i, j) => values[i * nx + j], LUT_DIV, lo, hi);
+      $('scale3Lo').textContent = fmt(lo, 2); $('scale3Hi').textContent = '+' + fmt(hi, 2);
+    } else {
+      setEmpty('fcThird', 'Residual needs gridded data');
+    }
+    drawCrosshair(thirdCanvas);
   }
 
-  // Progress monitoring
-  async function startProgressMonitoring(jobId, silent = false) {
-    if (progressInterval) clearInterval(progressInterval);
-    progressText.textContent = `Monitoring job ${jobId}…`;
-    progressBar.style.width = '0%';
-    progressInterval = setInterval(async () => {
-      try {
-        const res = await fetch(`/api/jobs/${encodeURIComponent(jobId)}/progress`);
-        const p = await res.json();
-        if (p && p.stage && p.stage !== 'unknown') {
-          if (p.message && p.message !== lastLogMessage) {
-            lastLogMessage = p.message;
-            const level = p.stage === 'discovery' ? 'warn' : p.stage === 'complete' ? 'ok' : p.stage === 'error' ? 'err' : 'info';
-            log(level, p.message);
-          }
-          let pct = 0;
-          if (p.stage === 'training') {
-            const m = (p.progress || '').match(/(\d+)\s*\/\s*(\d+)/);
-            if (m) {
-              const cur = parseInt(m[1], 10);
-              const tot = parseInt(m[2], 10);
-              pct = tot ? (cur / tot) * 100 : 0;
-              progressText.textContent = `Training PINN: ${cur}/${tot} epochs`;
-            } else {
-              progressText.textContent = `Training PINN…`;
-            }
-          } else if (p.stage === 'training_complete') {
-            pct = 100;
-            progressText.textContent = `Training complete.`;
-          } else if (p.stage === 'discovery') {
-            pct = 100;
-            progressText.textContent = `Discovering equation…`;
-          } else if (p.stage === 'complete') {
-            pct = 100;
-            progressText.textContent = `Complete.`;
-          } else {
-            progressText.textContent = `Stage: ${p.stage}`;
-          }
-          progressBar.style.width = `${Math.max(0, Math.min(100, pct))}%`;
-        }
-        // Check job completion status
-        const jobRes = await fetch(`/api/jobs/${encodeURIComponent(jobId)}`);
-        const job = await jobRes.json();
-        if (job && (job.status === 'completed' || job.status === 'failed')) {
-          clearInterval(progressInterval);
-          progressInterval = null;
-          if (!silent) {
-            log(job.status === 'completed' ? 'ok' : 'err', `Job ${job.status}.`);
-            await loadJobs();
-            await viewJobDetails(jobId);
-          }
-        }
-      } catch (e) {
-        // ignore errors; likely due to temporary connectivity
-      }
-    }, 2000);
+  function bindProbe(id) {
+    const box = $(id);
+    function handle(ev) {
+      const d = state.data;
+      if (!d || !state.net) return;
+      const r = box.getBoundingClientRect();
+      const pt = ev.touches ? ev.touches[0] : ev;
+      const fx = Math.max(0, Math.min(1, (pt.clientX - r.left) / r.width));
+      const ft = Math.max(0, Math.min(1, 1 - (pt.clientY - r.top) / r.height));
+      updateProbe(d.xmin + fx * (d.xmax - d.xmin), d.tmin + ft * (d.tmax - d.tmin));
+    }
+    box.addEventListener('mousemove', handle);
+    box.addEventListener('touchmove', (e) => { handle(e); e.preventDefault(); }, { passive: false });
+  }
+  ['fcData', 'fcNet', 'fcThird'].forEach(bindProbe);
+
+  $('thirdSeg').addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    state.third = b.dataset.v;
+    $('thirdSeg').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
+    $('thirdTitle').textContent = THIRD_TITLES[state.third];
+    drawFields(true);
+  });
+
+  // ------------------------------------------------------------ equation
+  const MATH = {
+    'u': 'u',
+    'u_x': '<span class="frac"><span>∂u</span><span>∂x</span></span>',
+    'u_xx': '<span class="frac"><span>∂²u</span><span>∂x²</span></span>',
+    'u_xxx': '<span class="frac"><span>∂³u</span><span>∂x³</span></span>',
+    'u*u_x': 'u&thinsp;<span class="frac"><span>∂u</span><span>∂x</span></span>',
+    'u²': 'u²',
+  };
+  const termHTML = (t) => MATH[t] || esc(t);
+
+  function renderEquation(coeffs) {
+    const entries = Object.entries(coeffs || {}).sort((a, b) => TERMS.indexOf(a[0]) - TERMS.indexOf(b[0]));
+    if (!entries.length) return '<span class="eq-placeholder">No term survived selection: u<sub>t</sub> = 0</span>';
+    let html = '<span class="frac"><span>∂u</span><span>∂t</span></span><span class="op">=</span>';
+    entries.forEach(([t, c], k) => {
+      const sign = c < 0 ? '−' : '+';
+      if (k > 0 || c < 0) html += `<span class="op">${sign}</span>`;
+      html += `<span class="coef">${fmt(Math.abs(c), 4)}</span>${termHTML(t)}`;
+    });
+    return html;
   }
 
-  // Initialization
-  el('nowTime').textContent = nowString();
-  setInterval(() => el('nowTime').textContent = nowString(), 1000);
-  async function ping() {
+  function renderLibrary(result) {
+    const lib = $('library');
+    const coeffs = (result && result.coefficients) || {};
+    const freq = (result && result.stability_freq) || {};
+    const std = (result && result.coeff_std) || {};
+    const terms = (result && result.terms_tested) || TERMS;
+    lib.innerHTML = terms.map((t) => {
+      const on = t in coeffs;
+      const f = freq[t];
+      const shaky = on && f !== undefined && f < 0.6;
+      const coefTxt = on ? `${coeffs[t] >= 0 ? '+' : '−'}${fmt(Math.abs(coeffs[t]), 4)}${std[t] ? ` ±${fmt(std[t], 2)}` : ''}` : (result ? 'pruned' : '·');
+      return `<div class="term${on ? ' on' : ''}${shaky ? ' shaky' : ''}">
+        <div class="tm">${termHTML(t)}</div>
+        <div class="tc">${coefTxt}</div>
+        <div class="tf"><div style="width:${f !== undefined ? (f * 100).toFixed(0) : 0}%"></div></div>
+        <div class="tl">${f !== undefined ? `kept ${(f * 100).toFixed(0)}%` : '&nbsp;'}</div>
+      </div>`;
+    }).join('');
+  }
+
+  function stat(k, v, color) {
+    return `<div class="stat"><div class="k">${k}</div><div class="v"${color ? ` style="color:${color}"` : ''}>${v}</div></div>`;
+  }
+
+  function qualityPill(result) {
+    if (!result) return '';
+    let cls = 'warn', label = result.quality || 'unknown';
+    if (label === 'excellent' || label === 'good') cls = 'good';
+    if (label === 'poor') cls = 'bad';
+    if (result.derivative_stable === false) { cls = 'bad'; label = 'derivatives unstable'; }
+    return `<span class="pill ${cls}">${esc(label)}</span>`;
+  }
+
+  function renderResult(job) {
+    const r = job && job.result;
+    $('qualityPill').innerHTML = qualityPill(r);
+    renderLibrary(r);
+    const truthEl = $('truth');
+    const sample = job && state.samples.find((s) => s.file === job.dataset_name);
+    truthEl.innerHTML = sample ? `this sample was generated from <b>${esc(sample.equation)}</b>` : '';
+    if (!job) {
+      $('equation').innerHTML = '<span class="eq-placeholder">The equation appears here when the run finishes.</span>';
+      $('metrics').innerHTML = ''; $('eqActions').innerHTML = '';
+      return;
+    }
+    if (job.status === 'failed') {
+      $('equation').innerHTML = `<span class="eq-placeholder" style="color:var(--bad)">Run failed: ${esc(job.error || 'unknown error')}</span>`;
+      $('metrics').innerHTML = ''; $('eqActions').innerHTML = '';
+      return;
+    }
+    if (!r) {
+      $('equation').innerHTML = '<span class="eq-placeholder">Fitting the network… the equation appears when the run finishes.</span>';
+      $('metrics').innerHTML = ''; $('eqActions').innerHTML = '';
+      return;
+    }
+    $('equation').innerHTML = renderEquation(r.coefficients);
+    const r2 = r.r_squared;
+    const ds = r.derivative_stable;
+    $('metrics').innerHTML =
+      stat('R² of u_t fit', fmt(r2, 5), r2 > 0.95 ? 'var(--good)' : r2 > 0.85 ? 'var(--cyan)' : 'var(--warn)') +
+      stat('Field MSE', fmt(r.mse, 3)) +
+      stat('Active terms', `${r.num_terms ?? Object.keys(r.coefficients || {}).length} / ${(r.terms_tested || TERMS).length}`) +
+      stat('Derivative check', ds === true ? 'agrees with FD' : ds === false ? 'disagrees' : 'n/a', ds === true ? 'var(--good)' : ds === false ? 'var(--bad)' : 'var(--muted)');
+    $('eqActions').innerHTML = `<button class="btn" id="copyEq">Copy as text</button><a class="btn" href="/api/results/${encodeURIComponent(job.id)}/visualization" target="_blank" rel="noopener">Summary figure (PNG)</a>`;
+    $('copyEq').onclick = async () => {
+      try { await navigator.clipboard.writeText(r.equation); $('copyEq').textContent = 'Copied'; } catch (e) { $('copyEq').textContent = 'Copy blocked'; }
+    };
+  }
+
+  // ------------------------------------------------------------- stepper
+  function stageIndex(job, stage) {
+    if (!job) return -1;
+    if (job.status === 'completed') return 5;
+    if (job.status === 'failed') return -2;
+    if (stage === 'training') return 1;
+    if (stage === 'training_complete') return 2;
+    if (stage === 'discovery') return 3;
+    if (job.status === 'processing') return 1;
+    return 0;
+  }
+  function renderStepper(job, live) {
+    const idx = stageIndex(job, live && live.stage);
+    document.querySelectorAll('.step').forEach((s) => {
+      const k = +s.dataset.step;
+      s.classList.toggle('done', idx > k);
+      s.classList.toggle('active', idx === k);
+    });
+    let pct = 0;
+    if (idx === 5) pct = 100;
+    else if (idx >= 1 && live) {
+      const m = String(live.progress || '').match(/(\d+)\s*\/\s*(\d+)/);
+      const train = m ? +m[1] / +m[2] : 0;
+      const lb = live.phase === 'lbfgs' || live.phase === 'done' ? 1 : 0;
+      pct = idx === 1 ? 10 + train * 55 + lb * 15 : idx === 2 ? 82 : idx === 3 ? 90 : 5;
+    }
+    $('progressBar').style.width = `${pct}%`;
+    let msg = 'Pick a sample or upload a CSV to start a run.';
+    if (job) {
+      if (job.status === 'completed') msg = 'Run complete.';
+      else if (job.status === 'failed') msg = 'Run failed. See the equation panel for the error.';
+      else if (live && live.message) msg = live.message.replace(/^[^\w(]+/u, '');
+      else msg = job.status === 'queued' ? 'Queued…' : 'Working…';
+    }
+    $('stageMsg').textContent = msg;
+  }
+
+  // --------------------------------------------------------------- runs
+  async function loadSamples() {
     try {
-      const res = await fetch('/api/jobs');
-      setServerStatus(res.ok);
-    } catch {
-      setServerStatus(false);
+      state.samples = await getJSON('/api/samples');
+    } catch (e) { state.samples = []; }
+    const box = $('samples');
+    if (!state.samples.length) { box.innerHTML = '<div class="muted small">No bundled samples on this server.</div>'; return; }
+    box.innerHTML = state.samples.map((s) => `<button class="sample" data-id="${esc(s.id)}">
+      <div class="name">${esc(s.title)} <span>Run ▸</span></div>
+      <div class="eq">${esc(s.equation)}</div></button>`).join('');
+    box.querySelectorAll('.sample').forEach((b) => b.addEventListener('click', () => runSample(b)));
+  }
+
+  async function runSample(btn) {
+    btn.setAttribute('disabled', '');
+    try {
+      const r = await getJSON(`/api/samples/${encodeURIComponent(btn.dataset.id)}/run`, { method: 'POST' });
+      log(`Started sample run ${btn.dataset.id}`, 'good');
+      await loadRuns();
+      selectJob(r.job_id);
+    } catch (e) {
+      $('uploadStatus').innerHTML = `<span style="color:var(--bad)">Could not start: ${esc(e.message)}</span>`;
+    } finally {
+      btn.removeAttribute('disabled');
     }
   }
+
+  async function upload(file) {
+    if (!file || !/\.csv$/i.test(file.name)) { $('uploadStatus').innerHTML = '<span style="color:var(--bad)">Please choose a .csv file.</span>'; return; }
+    $('uploadStatus').textContent = `Uploading ${file.name}…`;
+    const fd = new FormData();
+    fd.append('file', file);
+    try {
+      const r = await getJSON('/api/upload', { method: 'POST', body: fd });
+      $('uploadStatus').innerHTML = `<span style="color:var(--good)">Uploaded.</span> Training started.`;
+      log(`Uploaded ${file.name}`, 'good');
+      await loadRuns();
+      selectJob(r.job_id);
+    } catch (e) {
+      $('uploadStatus').innerHTML = `<span style="color:var(--bad)">Upload failed: ${esc(e.message)}</span>`;
+    }
+  }
+  const drop = $('dropZone'), fileInput = $('fileInput');
+  drop.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileInput.click(); } });
+  drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over'); });
+  drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+  drop.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('over'); if (e.dataTransfer.files.length) upload(e.dataTransfer.files[0]); });
+  fileInput.addEventListener('change', () => { if (fileInput.files.length) upload(fileInput.files[0]); fileInput.value = ''; });
+
+  function ago(iso) {
+    if (!iso) return '';
+    const s = (Date.now() - new Date(iso).getTime()) / 1000;
+    if (s < 60) return 'just now';
+    if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+    if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+    return new Date(iso).toLocaleDateString();
+  }
+
+  async function loadRuns() {
+    let jobs;
+    try {
+      jobs = await getJSON('/api/jobs');
+      setServer(true);
+    } catch (e) { setServer(false); return; }
+    const box = $('runs');
+    if (!jobs.length) { box.innerHTML = '<div class="muted small">No runs yet.</div>'; return jobs; }
+    box.innerHTML = jobs.slice(0, 30).map((j) => {
+      const name = (j.dataset_name || j.id).replace(/^sample_|\.csv$/g, '').replace(/_/g, ' ');
+      return `<button class="run${j.id === state.jobId ? ' active' : ''}" data-id="${esc(j.id)}">
+        <span style="min-width:0"><div class="rn">${esc(name)}</div><div class="rt">${esc(ago(j.created_at))}</div></span>
+        <span class="tag ${esc(j.status)}">${esc(j.status)}</span></button>`;
+    }).join('');
+    box.querySelectorAll('.run').forEach((b) => b.addEventListener('click', () => selectJob(b.dataset.id)));
+    return jobs;
+  }
+
+  function setServer(ok) {
+    const s = $('serverStatus');
+    s.className = `status-dot ${ok ? 'ok' : 'down'}`;
+    s.querySelector('span').textContent = ok ? 'online' : 'offline';
+  }
+
+  // ------------------------------------------------------------ job view
+  function resetView() {
+    state.losses = []; state.phase = null; state.stage = null;
+    state.net = null; state.netVersion = -1; state.data = null; state.fields = null;
+    state.probe = null; state.acts = null; particles = [];
+    $('probeText').textContent = 'hover a field below to probe the network';
+    ['statStep', 'statPhase', 'statTrain', 'statVal'].forEach((id) => ($(id).textContent = '—'));
+    $('dataInfo').textContent = '';
+    ['fcData', 'fcNet', 'fcThird'].forEach((id) => { const c = $(id).querySelector('canvas'); c.getContext('2d').clearRect(0, 0, c.width, c.height); addAxes(id); });
+    computeLayout(); drawEdges(); drawLoss();
+  }
+
+  async function selectJob(id) {
+    if (state.pollTimer) { clearTimeout(state.pollTimer); state.pollTimer = null; }
+    state.jobId = id;
+    state.job = null;
+    resetView();
+    history.replaceState(null, '', `#${id}`);
+    document.querySelectorAll('.run').forEach((b) => b.classList.toggle('active', b.dataset.id === id));
+    renderResult(null);
+    await poll(true);
+  }
+
+  async function loadData(id) {
+    try {
+      const d = await getJSON(`/api/jobs/${encodeURIComponent(id)}/data`);
+      if (state.jobId !== id) return;
+      state.data = prepareData(d);
+      $('dataInfo').textContent = `${d.n_points.toLocaleString()} pts`;
+      ['fcData', 'fcNet', 'fcThird'].forEach(addAxes);
+    } catch (e) {
+      state.data = null;
+    }
+  }
+
+  function applyLive(live) {
+    if (!live) return;
+    state.losses = live.losses || [];
+    state.phase = live.phase;
+    state.epochs = live.epochs;
+    state.stage = live.stage;
+    const last = state.losses[state.losses.length - 1];
+    if (last) {
+      $('statStep').textContent = last[0].toLocaleString();
+      $('statTrain').textContent = fmt(last[1], 3);
+      $('statVal').textContent = fmt(last[2], 3);
+    }
+    $('statPhase').textContent = live.phase === 'lbfgs' ? 'L-BFGS' : live.phase === 'adam' ? 'Adam' : live.phase === 'done' ? 'done' : '—';
+    if (live.message && live.message !== state.lastMsg) { state.lastMsg = live.message; log(live.message); }
+    drawLoss();
+    if (live.network && live.network_version > state.netVersion) {
+      const first = !state.net;
+      state.net = parseNet(live.network);
+      state.netVersion = live.network_version;
+      $('netSub').textContent = `${state.net.sizes.join(' → ')} · ${live.network.activation} · ${live.network.parameters.toLocaleString()} parameters`;
+      if (first) computeLayout();
+      drawEdges();
+      const p = state.probe ? [state.probe.x, state.probe.t] : defaultProbe();
+      state.probe = null;
+      updateProbe(p[0], p[1]);
+      drawFields(true);
+    }
+  }
+
+  async function poll(first) {
+    const id = state.jobId;
+    if (!id) return;
+    let job;
+    try {
+      job = await getJSON(`/api/jobs/${encodeURIComponent(id)}`);
+    } catch (e) {
+      if (e.status === 404) { $('stageMsg').textContent = 'Run not found.'; return; }
+      state.pollTimer = setTimeout(() => poll(false), 3000);
+      return;
+    }
+    if (state.jobId !== id) return;
+    const wasDone = state.job && (state.job.status === 'completed' || state.job.status === 'failed');
+    state.job = job;
+    $('runTitle').innerHTML = `run <b>${esc((job.dataset_name || '').replace(/\.csv$/, ''))}</b>`;
+    if (first || !state.data) await loadData(id);
+    let live = null;
+    try {
+      live = await getJSON(`/api/jobs/${encodeURIComponent(id)}/live?network_version=${state.netVersion}`);
+    } catch (e) { live = null; }
+    if (state.jobId !== id) return;
+    applyLive(live);
+    if (!state.net) drawFields(false);
+    renderStepper(job, live || job.processing);
+    const done = job.status === 'completed' || job.status === 'failed';
+    if (done && !wasDone) {
+      renderResult(job);
+      if (!first) { log(`Run ${job.status}.`, job.status === 'completed' ? 'good' : 'bad'); loadRuns(); }
+    } else if (!done) {
+      renderResult(job);
+    }
+    if (done && !state.net) {
+      $('probeText').textContent = 'weights for this run are no longer stored on the server';
+    }
+    if (!done) state.pollTimer = setTimeout(() => poll(false), 1200);
+  }
+
+  // ---------------------------------------------------------------- boot
+  window.addEventListener('resize', () => {
+    computeLayout(); drawEdges(); drawLoss(); drawFields(false);
+    paintScale($('scaleSeq'), LUT_SEQ); paintScale($('scaleDiv'), LUT_DIV);
+  });
+
   async function init() {
-    clearLogs();
-    await ping();
-    await loadJobs();
-    refreshInterval = setInterval(loadJobs, 4000);
+    computeLayout(); drawEdges(); drawLoss(); renderLibrary(null);
+    paintScale($('scaleSeq'), LUT_SEQ); paintScale($('scaleDiv'), LUT_DIV);
+    requestAnimationFrame(drawLive);
+    await loadSamples();
+    const jobs = await loadRuns();
+    const fromHash = location.hash.slice(1);
+    if (fromHash && jobs && jobs.some((j) => j.id === fromHash)) selectJob(fromHash);
+    else if (jobs && jobs.length) {
+      const active = jobs.find((j) => j.status === 'processing' || j.status === 'queued');
+      selectJob((active || jobs[0]).id);
+    }
+    setInterval(loadRuns, 5000);
   }
   init();
 })();
 </script>
-
 </body>
 </html>
