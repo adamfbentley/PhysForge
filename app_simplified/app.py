@@ -51,6 +51,35 @@ EDGE_TRIM = 0.05
 # Global status tracker for real-time progress
 processing_status = {}
 
+# Live training trace per job, read by the UI while a job runs:
+#   {"losses": [[step, train_loss, val_loss or None, phase], ...],
+#    "network": weight snapshot (see network_snapshot), "network_version": int}
+# Completed jobs persist the final trace to RESULTS_DIR/<job_id>_trace.json.
+live_runs = {}
+# Record a loss point every LOSS_EVERY Adam epochs, and a weight snapshot
+# every SNAPSHOT_EVERY epochs (and after every L-BFGS chunk)
+LOSS_EVERY = 25
+SNAPSHOT_EVERY = 100
+
+# Sample datasets bundled with the app, offered as one-click demo runs
+SAMPLE_DATASETS = {
+    "heat": {
+        "file": "sample_heat_equation.csv",
+        "title": "Heat",
+        "equation": "u_t = 0.01*u_xx",
+    },
+    "burgers": {
+        "file": "sample_burgers_equation.csv",
+        "title": "Burgers",
+        "equation": "u_t = 0.1*u_xx - u*u_x",
+    },
+    "kdv": {
+        "file": "sample_kdv_equation.csv",
+        "title": "KdV",
+        "equation": "u_t = -6*u*u_x - u_xxx",
+    },
+}
+
 app = FastAPI(title="PhysForge", version="1.0.0")
 
 # Enable CORS
@@ -140,6 +169,64 @@ class PINN(nn.Module):
         for layer in self.layers[:-1]:
             h = torch.tanh(layer(h))
         return self.layers[-1](h) * self.out_std + self.out_mean
+
+def network_snapshot(model, digits=4):
+    """Framework-neutral description of a trained MLP surrogate, for the UI.
+
+    The browser re-evaluates the network from this (forward pass and
+    derivatives), so the visualisation does not depend on PyTorch: any
+    backend that produces the same structure can drive it.
+    Weights are rounded to ``digits`` significant figures to keep it small.
+    """
+    def rounded(tensor):
+        values = tensor.detach().cpu().numpy().astype(float)
+        return np.vectorize(lambda v: float(f"{v:.{digits}g}"))(values).tolist() if values.size else []
+
+    linear_layers = list(model.layers)
+    return {
+        "activation": "tanh",
+        "sizes": [linear_layers[0].in_features] + [layer.out_features for layer in linear_layers],
+        "inputs": ["x", "t"],
+        "output": "u",
+        "parameters": int(sum(p.numel() for p in model.parameters())),
+        "layers": [{"W": rounded(layer.weight), "b": rounded(layer.bias)} for layer in linear_layers],
+        "in_center": model.in_center.tolist(),
+        "in_half_range": model.in_half_range.tolist(),
+        "out_mean": float(model.out_mean.item()),
+        "out_std": float(model.out_std.item()),
+    }
+
+
+def record_trace(job_id, losses=None, model=None, phase=None):
+    """Append loss points and/or a weight snapshot to a job's live trace."""
+    if not job_id:
+        return
+    run = live_runs.setdefault(job_id, {"losses": [], "network": None, "network_version": 0, "phase": None})
+    if phase:
+        run["phase"] = phase
+    if losses:
+        run["losses"].extend(losses)
+    if model is not None:
+        run["network"] = network_snapshot(model)
+        run["network_version"] += 1
+
+
+def trace_path(job_id):
+    return RESULTS_DIR / f"{job_id}_trace.json"
+
+
+def load_trace(job_id):
+    """Live trace if the job is in memory, else the persisted one, else None."""
+    if job_id in live_runs:
+        return live_runs[job_id]
+    path = trace_path(job_id)
+    if path.exists():
+        try:
+            return json.loads(path.read_text())
+        except (OSError, ValueError):
+            return None
+    return None
+
 
 def predict(model, x_data, t_data):
     """Evaluate a trained surrogate at the given points; returns a 1D array."""
@@ -262,6 +349,15 @@ def train_pinn_on_data(x_data, t_data, u_data, epochs=TRAINING_EPOCHS, job_id=No
         if epoch % 50 == 0 or epoch == epochs - 1:
             checkpoint()
 
+        if job_id and (epoch % LOSS_EVERY == 0 or epoch == epochs - 1):
+            val = None
+            if val_mask.any():
+                with torch.no_grad():
+                    val = data_loss(x_val, t_val, u_val).item()
+            snapshot_now = epoch % SNAPSHOT_EVERY == 0 or epoch == epochs - 1
+            record_trace(job_id, [[epoch, losses[-1], val, "adam"]],
+                         model if snapshot_now else None, phase="adam")
+
         if epoch % 1000 == 0:
             print(f"  Epoch {epoch}/{epochs}, Loss: {loss.item():.6f}", flush=True)
 
@@ -301,12 +397,19 @@ def train_pinn_on_data(x_data, t_data, u_data, epochs=TRAINING_EPOCHS, job_id=No
             return closure_loss
 
         stale_chunks = 0
-        for _ in range(max(1, lbfgs_steps // chunk)):
+        for chunk_index in range(max(1, lbfgs_steps // chunk)):
             lbfgs.step(closure)
             with torch.no_grad():
                 losses.append(data_loss(x_tensor, t_tensor, u_tensor).item())
             if not np.isfinite(losses[-1]):
                 break
+            if job_id:
+                val = None
+                if val_mask.any():
+                    with torch.no_grad():
+                        val = data_loss(x_val, t_val, u_val).item()
+                record_trace(job_id, [[epochs + (chunk_index + 1) * chunk, losses[-1], val, "lbfgs"]],
+                             model, phase="lbfgs")
             stale_chunks = 0 if checkpoint() else stale_chunks + 1
             if stale_chunks >= 3:
                 break
@@ -317,6 +420,8 @@ def train_pinn_on_data(x_data, t_data, u_data, epochs=TRAINING_EPOCHS, job_id=No
                 losses.append(data_loss(x_tensor, t_tensor, u_tensor).item())
 
     model.validation_loss = best["loss"] if val_mask.any() else None
+    # The kept (best-validation) weights are what discovery differentiates
+    record_trace(job_id, model=model, phase="done")
 
     print(f"Training complete. Final loss: {losses[-1]:.6f}", flush=True)
     if job_id:
@@ -750,6 +855,13 @@ def process_job(job_id: str, filepath: str):
             model, x_data, t_data, job_id=job_id
         )
         
+        # Persist the training trace so completed jobs can still show the network
+        if job_id in live_runs:
+            try:
+                trace_path(job_id).write_text(json.dumps(live_runs[job_id]))
+            except OSError as exc:
+                print(f"Could not save training trace: {exc}", flush=True)
+
         # Create visualization
         viz_path = create_visualization(model, x_data, t_data, u_data, losses, 
                                        equation_str, coefficients, r_squared, job_id)
@@ -897,36 +1009,57 @@ async def root():
         detail="UI file not found. Expected static/index.html or index.html.",
     )
 
+def create_job(background_tasks: BackgroundTasks, contents: bytes, dataset_name: str):
+    """Save a CSV, record a queued job and schedule processing."""
+    job_id = str(uuid.uuid4())
+
+    filepath = UPLOAD_DIR / f"{job_id}.csv"
+    with open(filepath, "wb") as f:
+        f.write(contents)
+
+    conn = sqlite3.connect(DB_PATH)
+    c = conn.cursor()
+    c.execute("""
+        INSERT INTO jobs (id, status, dataset_name, created_at)
+        VALUES (?, ?, ?, ?)
+    """, (job_id, "queued", dataset_name, datetime.now().isoformat()))
+    conn.commit()
+    conn.close()
+
+    # Start background processing
+    background_tasks.add_task(process_job, job_id, filepath)
+
+    return {"job_id": job_id, "status": "queued"}
+
+
 @app.post("/api/upload")
 async def upload_file(background_tasks: BackgroundTasks, file: UploadFile = File(...)):
     """Upload a dataset and start training"""
     filename = file.filename or ""
     if not filename.lower().endswith(".csv"):
         raise HTTPException(status_code=400, detail="Only CSV files are supported")
-    
-    # Generate job ID
-    job_id = str(uuid.uuid4())
-    
-    # Save uploaded file
-    filepath = UPLOAD_DIR / f"{job_id}.csv"
     contents = await file.read()
-    with open(filepath, "wb") as f:
-        f.write(contents)
-    
-    # Create job record
-    conn = sqlite3.connect(DB_PATH)
-    c = conn.cursor()
-    c.execute("""
-        INSERT INTO jobs (id, status, dataset_name, created_at)
-        VALUES (?, ?, ?, ?)
-    """, (job_id, "queued", file.filename, datetime.now().isoformat()))
-    conn.commit()
-    conn.close()
-    
-    # Start background processing
-    background_tasks.add_task(process_job, job_id, filepath)
-    
-    return {"job_id": job_id, "status": "queued"}
+    return create_job(background_tasks, contents, file.filename)
+
+
+@app.get("/api/samples")
+async def list_samples():
+    """Bundled sample datasets and the equations that generated them."""
+    return [
+        {"id": key, "title": info["title"], "file": info["file"], "equation": info["equation"]}
+        for key, info in SAMPLE_DATASETS.items()
+        if (BASE_DIR / info["file"]).exists()
+    ]
+
+
+@app.post("/api/samples/{sample_id}/run")
+async def run_sample(sample_id: str, background_tasks: BackgroundTasks):
+    """Start a job on one of the bundled sample datasets."""
+    info = SAMPLE_DATASETS.get(sample_id)
+    if info is None or not (BASE_DIR / info["file"]).exists():
+        raise HTTPException(status_code=404, detail="Sample not found")
+    contents = (BASE_DIR / info["file"]).read_bytes()
+    return create_job(background_tasks, contents, info["file"])
 
 @app.get("/api/jobs/{job_id}")
 async def get_job_status(job_id: str):
@@ -962,6 +1095,81 @@ async def get_job_progress(job_id: str):
     if job_id in processing_status:
         return processing_status[job_id]
     return {"stage": "unknown", "progress": "N/A", "message": "No progress data available"}
+
+@app.get("/api/jobs/{job_id}/live")
+async def get_job_live(job_id: str, network_version: int = -1):
+    """Training trace for the UI: loss history and the latest weights.
+
+    The weight snapshot is only included when its version is newer than
+    ``network_version`` (the version the client already has).
+    """
+    trace = load_trace(job_id)
+    status = processing_status.get(job_id)
+    if trace is None and status is None:
+        raise HTTPException(status_code=404, detail="No training trace for this job")
+    trace = trace or {}
+    version = int(trace.get("network_version", 0))
+    return {
+        "stage": (status or {}).get("stage"),
+        "message": (status or {}).get("message"),
+        "progress": (status or {}).get("progress"),
+        "epochs": TRAINING_EPOCHS,
+        "phase": trace.get("phase"),
+        "losses": list(trace.get("losses", [])),
+        "network_version": version,
+        "network": trace.get("network") if version > network_version else None,
+    }
+
+
+def downsample_grid(values, max_points):
+    """Indices that thin a sorted axis to at most max_points (keeping the ends)."""
+    n = len(values)
+    if n <= max_points:
+        return np.arange(n)
+    return np.unique(np.linspace(0, n - 1, max_points).round().astype(int))
+
+
+@app.get("/api/jobs/{job_id}/data")
+async def get_job_data(job_id: str, max_points: int = 96):
+    """The job's dataset, thinned for plotting.
+
+    Gridded data is returned as a (t, x) matrix; scattered data as a random
+    subsample of points.
+    """
+    filepath = UPLOAD_DIR / f"{job_id}.csv"
+    if not filepath.exists():
+        raise HTTPException(status_code=404, detail="Dataset not found")
+    try:
+        df = validate_dataset(pd.read_csv(filepath))
+    except (ValueError, pd.errors.ParserError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    max_points = int(np.clip(max_points, 8, 256))
+
+    xs, ts = np.unique(df["x"].values), np.unique(df["t"].values)
+    if len(xs) * len(ts) == len(df):
+        table = df.pivot_table(index="t", columns="x", values="u")
+        if not table.isnull().any().any():
+            xi, ti = downsample_grid(xs, max_points), downsample_grid(ts, max_points)
+            grid = table.values[np.ix_(ti, xi)]
+            return {
+                "grid": True,
+                "x": xs[xi].tolist(),
+                "t": ts[ti].tolist(),
+                "u": grid.tolist(),
+                "n_points": int(len(df)),
+            }
+
+    rng = np.random.default_rng(0)
+    keep = rng.choice(len(df), size=min(len(df), max_points * max_points // 2), replace=False)
+    sample = df.iloc[np.sort(keep)]
+    return {
+        "grid": False,
+        "x": sample["x"].tolist(),
+        "t": sample["t"].tolist(),
+        "u": sample["u"].tolist(),
+        "n_points": int(len(df)),
+    }
+
 
 @app.get("/api/jobs")
 async def list_jobs():
