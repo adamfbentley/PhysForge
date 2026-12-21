@@ -1146,7 +1146,14 @@ async def get_job_data(job_id: str, max_points: int = 96):
     max_points = int(np.clip(max_points, 8, 256))
 
     xs, ts = np.unique(df["x"].values), np.unique(df["t"].values)
-    if len(xs) * len(ts) == len(df):
+
+    def evenly_spaced(values):
+        steps = np.diff(values)
+        return len(values) < 3 or np.allclose(steps, steps.mean(), rtol=1e-3, atol=0)
+
+    # The UI draws a grid as equal-sized pixels, so only uniform grids are sent
+    # as one; anything else is sent as points drawn at their true positions.
+    if len(xs) * len(ts) == len(df) and evenly_spaced(xs) and evenly_spaced(ts):
         table = df.pivot_table(index="t", columns="x", values="u")
         if not table.isnull().any().any():
             xi, ti = downsample_grid(xs, max_points), downsample_grid(ts, max_points)

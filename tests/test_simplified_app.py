@@ -366,3 +366,15 @@ def test_data_endpoint_thins_gridded_data(client, app_module):
     assert data["u"][-1][0] == pytest.approx(data["x"][0] + 10 * data["t"][-1])
 
     assert client.get("/api/jobs/missing/data").status_code == 404
+
+
+def test_data_endpoint_sends_uneven_grid_as_points(client, app_module):
+    xs, ts = np.array([0.0, 0.1, 0.5, 1.0]), np.linspace(0, 1, 5)
+    X, T = np.meshgrid(xs, ts)
+    pd.DataFrame({"x": X.ravel(), "t": T.ravel(), "u": X.ravel()}).to_csv(
+        app_module.UPLOAD_DIR / "uneven-job.csv", index=False
+    )
+
+    data = client.get("/api/jobs/uneven-job/data").json()
+    assert data["grid"] is False
+    assert len(data["x"]) == 20
